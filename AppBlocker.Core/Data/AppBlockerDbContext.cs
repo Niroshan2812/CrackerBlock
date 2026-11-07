@@ -165,6 +165,13 @@ namespace AppBlocker.Core.Data
                 }
                 catch { }
 
+                // Auto-migrate RecoveryKeyHash column on UserTable if existing database was created without it
+                try
+                {
+                    context.Database.ExecuteSqlRaw("ALTER TABLE UserTable ADD COLUMN RecoveryKeyHash TEXT;");
+                }
+                catch { }
+
                 // Auto-create CustomSchedules table if not exists
                 try
                 {
