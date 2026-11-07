@@ -1,4 +1,6 @@
 using System;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
 using AppBlocker.Core.Data;
 using AppBlocker.Core.Models;

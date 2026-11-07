@@ -11,7 +11,10 @@ namespace AppBlocker.Core.Security
         void ResetLockout();
         Task<bool> HasMasterPinAsync();
         Task<bool> SetMasterPinAsync(string newPin);
+        Task<(bool Success, string RecoveryKey)> SetMasterPinWithRecoveryKeyAsync(string newPin);
         Task<bool> ValidateMasterPinAsync(string enteredPin);
         Task<bool> ChangeMasterPinAsync(string currentPin, string newPin);
+        Task<bool> ValidateRecoveryKeyAsync(string recoveryKey);
+        Task<(bool Success, string NewRecoveryKey)> ResetPinWithRecoveryKeyAsync(string recoveryKey, string newPin);
     }
 }
