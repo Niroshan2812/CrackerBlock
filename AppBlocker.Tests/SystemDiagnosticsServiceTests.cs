@@ -4,13 +4,31 @@ using System.Linq;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
 using AppBlocker.Core.Diagnostics;
+using AppBlocker.Core.Enforcement;
+using AppBlocker.Core.Security;
 using Xunit;
 
 namespace AppBlocker.Tests
 {
     [SupportedOSPlatform("windows")]
-    public class SystemDiagnosticsServiceTests
+    public class SystemDiagnosticsServiceTests : IDisposable
     {
+        public void Dispose()
+        {
+            // Ensure unit tests never leave system proxy enabled or browser/startup policies altered when service is offline
+            if (!WatchdogCoordinator.IsServiceProcessRunning())
+            {
+                try
+                {
+                    WatchdogCoordinator.SignalCleanShutdown();
+                    WatchdogCoordinator.TerminateAllWatchdogs();
+                    HttpsProxyFilteringEngine.ConfigureWindowsProxy(enable: false);
+                    new BrowserHardeningService().RestoreDefaults();
+                    StartupRegistrationService.SetLaunchOnStartup(enable: false);
+                }
+                catch { }
+            }
+        }
         [Fact]
         public async Task SystemDiagnosticsService_RunDiagnostics_ReturnsComprehensive9ItemReport()
         {

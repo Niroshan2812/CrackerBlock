@@ -9,6 +9,75 @@ namespace AppBlocker.Core.Security
     public class PinSecurityService : IPinSecurityService
     {
         private const int WorkFactor = 11;
+        public const int MaxFailedAttempts = 5;
+        public static readonly TimeSpan LockoutDuration = TimeSpan.FromSeconds(30);
+
+        private readonly string? _customDbPath;
+        private readonly object _lockoutSync = new();
+        private int _failedAttempts = 0;
+        private DateTime? _lockedOutUntilUtc = null;
+
+        public PinSecurityService(string? customDbPath = null)
+        {
+            _customDbPath = customDbPath;
+        }
+
+        private AppBlockerDbContext OpenDbContext()
+        {
+            if (!string.IsNullOrWhiteSpace(_customDbPath))
+            {
+                var ctx = new AppBlockerDbContext(_customDbPath);
+                ctx.Database.EnsureCreated();
+                return ctx;
+            }
+
+            AppBlockerDbContext.InitializeDatabase();
+            return AppBlockerDbContext.CreateContext();
+        }
+
+        public bool IsLockedOut(out TimeSpan remainingLockout)
+        {
+            lock (_lockoutSync)
+            {
+                if (_lockedOutUntilUtc.HasValue)
+                {
+                    var rem = _lockedOutUntilUtc.Value - DateTime.UtcNow;
+                    if (rem > TimeSpan.Zero)
+                    {
+                        remainingLockout = rem;
+                        return true;
+                    }
+
+                    // Lockout expired
+                    _lockedOutUntilUtc = null;
+                    _failedAttempts = 0;
+                }
+
+                remainingLockout = TimeSpan.Zero;
+                return false;
+            }
+        }
+
+        public void ResetLockout()
+        {
+            lock (_lockoutSync)
+            {
+                _failedAttempts = 0;
+                _lockedOutUntilUtc = null;
+            }
+        }
+
+        private void RecordFailedAttempt()
+        {
+            lock (_lockoutSync)
+            {
+                _failedAttempts++;
+                if (_failedAttempts >= MaxFailedAttempts)
+                {
+                    _lockedOutUntilUtc = DateTime.UtcNow.Add(LockoutDuration);
+                }
+            }
+        }
 
         public string HashPin(string pin)
         {
@@ -37,8 +106,7 @@ namespace AppBlocker.Core.Security
 
         public async Task<bool> HasMasterPinAsync()
         {
-            AppBlockerDbContext.InitializeDatabase();
-            await using var db = AppBlockerDbContext.CreateContext();
+            await using var db = OpenDbContext();
             return await db.Users.AnyAsync();
         }
 
@@ -49,8 +117,7 @@ namespace AppBlocker.Core.Security
                 return false;
             }
 
-            AppBlockerDbContext.InitializeDatabase();
-            await using var db = AppBlockerDbContext.CreateContext();
+            await using var db = OpenDbContext();
             var existingUser = await db.Users.FirstOrDefaultAsync();
 
             var hashed = HashPin(newPin);
@@ -81,14 +148,31 @@ namespace AppBlocker.Core.Security
                 });
             }
 
+            ResetLockout();
             await db.SaveChangesAsync();
             return true;
         }
 
         public async Task<bool> ValidateMasterPinAsync(string enteredPin)
         {
-            AppBlockerDbContext.InitializeDatabase();
-            await using var db = AppBlockerDbContext.CreateContext();
+            if (IsLockedOut(out var rem))
+            {
+                try
+                {
+                    await using var lockDb = OpenDbContext();
+                    lockDb.Logs.Add(new SystemLog
+                    {
+                        Timestamp = DateTime.UtcNow,
+                        EventType = "PIN Lockout Active",
+                        Description = $"PIN validation rejected due to brute-force cooldown ({Math.Ceiling(rem.TotalSeconds)}s remaining)."
+                    });
+                    await lockDb.SaveChangesAsync();
+                }
+                catch { }
+                return false;
+            }
+
+            await using var db = OpenDbContext();
             var user = await db.Users.FirstOrDefaultAsync();
 
             if (user == null)
@@ -101,6 +185,7 @@ namespace AppBlocker.Core.Security
 
             if (isValid)
             {
+                ResetLockout();
                 user.LastLoginAt = DateTime.UtcNow;
                 db.Logs.Add(new SystemLog
                 {
@@ -111,6 +196,7 @@ namespace AppBlocker.Core.Security
             }
             else
             {
+                RecordFailedAttempt();
                 db.Logs.Add(new SystemLog
                 {
                     Timestamp = DateTime.UtcNow,
@@ -133,13 +219,12 @@ namespace AppBlocker.Core.Security
 
         public async Task<bool> ChangeMasterPinAsync(string currentPin, string newPin)
         {
-            if (string.IsNullOrWhiteSpace(newPin))
+            if (string.IsNullOrWhiteSpace(newPin) || IsLockedOut(out _))
             {
                 return false;
             }
 
-            AppBlockerDbContext.InitializeDatabase();
-            await using var db = AppBlockerDbContext.CreateContext();
+            await using var db = OpenDbContext();
             var user = await db.Users.FirstOrDefaultAsync();
 
             if (user == null)
@@ -149,6 +234,7 @@ namespace AppBlocker.Core.Security
 
             if (!VerifyPin(currentPin, user.PinHash))
             {
+                RecordFailedAttempt();
                 db.Logs.Add(new SystemLog
                 {
                     Timestamp = DateTime.UtcNow,
@@ -159,6 +245,7 @@ namespace AppBlocker.Core.Security
                 return false;
             }
 
+            ResetLockout();
             user.PinHash = HashPin(newPin);
             db.Logs.Add(new SystemLog
             {

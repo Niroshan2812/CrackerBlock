@@ -21,7 +21,7 @@ namespace AppBlocker.Tests
             // Set up test database
             using var db = new AppBlockerDbContext(_testDbPath);
             db.Database.EnsureCreated();
-            _pinService = new PinSecurityService();
+            _pinService = new PinSecurityService(_testDbPath);
         }
 
         public void Dispose()
@@ -121,6 +121,32 @@ namespace AppBlocker.Tests
         {
             var now = DateTime.Now;
             Assert.True(ScheduleTypes.IsRuleCurrentlyActive(ScheduleTypes.Always, now));
+        }
+
+        [Fact]
+        public async Task PinSecurityService_EnforcesBruteForceLockoutAfterMaxFailedAttempts()
+        {
+            await _pinService.SetMasterPinAsync("4321");
+            Assert.False(_pinService.IsLockedOut(out _));
+
+            // Fail 5 times (MaxFailedAttempts = 5)
+            for (int i = 0; i < PinSecurityService.MaxFailedAttempts; i++)
+            {
+                bool valid = await _pinService.ValidateMasterPinAsync("0000");
+                Assert.False(valid);
+            }
+
+            // Lockout should now be active
+            Assert.True(_pinService.IsLockedOut(out var remaining));
+            Assert.True(remaining.TotalSeconds > 0);
+
+            // Even the correct PIN must be rejected while locked out
+            Assert.False(await _pinService.ValidateMasterPinAsync("4321"));
+
+            // Reset lockout and verify valid PIN succeeds again
+            _pinService.ResetLockout();
+            Assert.False(_pinService.IsLockedOut(out _));
+            Assert.True(await _pinService.ValidateMasterPinAsync("4321"));
         }
     }
 }

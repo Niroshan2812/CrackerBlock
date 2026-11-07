@@ -6,14 +6,17 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using AppBlocker.Core.Abstractions;
 using AppBlocker.Core.Data;
 using AppBlocker.Core.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace AppBlocker.Core.Enforcement
 {
-    public class AppLockingEngine
+    public class AppLockingEngine : IAppEnforcementProvider
     {
+        public TargetPlatform Platform => TargetPlatform.Windows;
+        public Task<int> EnforceOnceAsync(CancellationToken cancellationToken = default) => RunScanCycleAsync(cancellationToken);
         private readonly List<AppRule> _activeRules = new();
         private readonly List<CustomSchedule> _customSchedules = new();
         private readonly object _rulesLock = new();
@@ -159,20 +162,26 @@ namespace AppBlocker.Core.Enforcement
                 {
                     var procName = process.ProcessName;
 
-                    // 1. Safety Guard: Never terminate protected Windows OS and developer processes
-                    if (ProcessSafetyGuard.IsProtected(procName))
+                    // 1. Safety Guard: Never terminate genuine protected Windows OS and developer processes
+                    if (ProcessSafetyGuard.IsProtectedProcess(process))
                     {
                         continue;
                     }
 
+                    // Extract PE OriginalFilename if available to defeat executable rename bypasses
+                    string? originalFileName = TryGetOriginalFileName(process);
+
                     // 2. Check temporary unlock state
-                    if (IsTemporarilyUnlocked(procName))
+                    if (IsTemporarilyUnlocked(procName) ||
+                        (!string.IsNullOrWhiteSpace(originalFileName) && IsTemporarilyUnlocked(originalFileName)))
                     {
                         continue;
                     }
 
                     // 2b. Check Safe Child Shield restriction (e.g. addictive games like Roblox, Steam, Valorant, Minecraft)
-                    if (SafeChildMode != null && SafeChildMode.IsProcessRestricted(procName, out var childReason))
+                    if (SafeChildMode != null &&
+                        (SafeChildMode.IsProcessRestricted(procName, out var childReason) ||
+                         (!string.IsNullOrWhiteSpace(originalFileName) && SafeChildMode.IsProcessRestricted(originalFileName, out childReason))))
                     {
                         var pid = process.Id;
                         try
@@ -236,30 +245,70 @@ namespace AppBlocker.Core.Enforcement
         private static bool IsProcessMatchingRule(Process process, AppRule rule)
         {
             var ruleTargetName = Path.GetFileNameWithoutExtension(rule.ProcessName).Trim();
-            if (string.Equals(process.ProcessName, ruleTargetName, StringComparison.OrdinalIgnoreCase))
+            bool nameMatches = string.Equals(process.ProcessName, ruleTargetName, StringComparison.OrdinalIgnoreCase);
+
+            string? processPath = null;
+            string? originalFileName = null;
+            try
             {
-                // If an exact ExePath is specified in the rule, verify path match if accessible
-                if (!string.IsNullOrWhiteSpace(rule.ExePath))
+                var mainModule = process.MainModule;
+                if (mainModule != null)
                 {
-                    try
+                    processPath = mainModule.FileName;
+                    var rawOrig = mainModule.FileVersionInfo?.OriginalFilename;
+                    if (!string.IsNullOrWhiteSpace(rawOrig))
                     {
-                        var processPath = process.MainModule?.FileName;
-                        if (!string.IsNullOrEmpty(processPath))
-                        {
-                            return string.Equals(processPath, rule.ExePath, StringComparison.OrdinalIgnoreCase);
-                        }
+                        originalFileName = Path.GetFileNameWithoutExtension(rawOrig).Trim();
                     }
-                    catch
-                    {
-                        // If process path cannot be inspected (e.g. security permissions), fall back to process name match
-                        return true;
-                    }
+                }
+            }
+            catch
+            {
+                // Access denied to MainModule on elevated/protected processes; fall back to process name match
+            }
+
+            // Anti-Rename Check 1: Match by exact ExePath if specified in the rule
+            if (!string.IsNullOrWhiteSpace(rule.ExePath) && !string.IsNullOrWhiteSpace(processPath))
+            {
+                if (string.Equals(processPath, rule.ExePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            // Anti-Rename Check 2: Match by PE Header OriginalFilename even if user renamed the .exe on disk
+            if (!string.IsNullOrWhiteSpace(originalFileName) &&
+                string.Equals(originalFileName, ruleTargetName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (nameMatches)
+            {
+                // If an exact ExePath is specified in the rule and processPath is readable, verify path match
+                if (!string.IsNullOrWhiteSpace(rule.ExePath) && !string.IsNullOrWhiteSpace(processPath))
+                {
+                    return string.Equals(processPath, rule.ExePath, StringComparison.OrdinalIgnoreCase);
                 }
 
                 return true;
             }
 
             return false;
+        }
+
+        private static string? TryGetOriginalFileName(Process process)
+        {
+            try
+            {
+                var orig = process.MainModule?.FileVersionInfo?.OriginalFilename;
+                if (!string.IsNullOrWhiteSpace(orig))
+                {
+                    return Path.GetFileNameWithoutExtension(orig).Trim();
+                }
+            }
+            catch { }
+            return null;
         }
 
         private static async Task LogTerminationAsync(string processName, int pid, string scheduleType)

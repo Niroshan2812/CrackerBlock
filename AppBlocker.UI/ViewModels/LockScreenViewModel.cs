@@ -155,6 +155,13 @@ namespace AppBlocker.UI.ViewModels
                 }
                 else
                 {
+                    if (_pinService.IsLockedOut(out var lockoutRem))
+                    {
+                        SetStatus($"Too many failed attempts. Try again in {Math.Ceiling(lockoutRem.TotalSeconds)}s.", true);
+                        PinInput = string.Empty;
+                        return;
+                    }
+
                     var isValid = await _pinService.ValidateMasterPinAsync(PinInput);
                     if (isValid)
                     {
@@ -165,7 +172,14 @@ namespace AppBlocker.UI.ViewModels
                     }
                     else
                     {
-                        SetStatus("Invalid Master PIN. Attempt logged in audit trail.", true);
+                        if (_pinService.IsLockedOut(out var triggeredRem))
+                        {
+                            SetStatus($"Maximum failed attempts reached! Locked for {Math.Ceiling(triggeredRem.TotalSeconds)}s.", true);
+                        }
+                        else
+                        {
+                            SetStatus("Invalid Master PIN. Attempt logged in audit trail.", true);
+                        }
                         PinInput = string.Empty;
                     }
                 }

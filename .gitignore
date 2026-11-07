@@ -26,6 +26,9 @@ Release_v1.0/
 *.db-wal
 *.db-shm
 *.appblocker.bak
+*.zip
+*.rar
+*.md
 
 ## OS generated files
 Thumbs.db

@@ -62,18 +62,43 @@ namespace AppBlocker.Core.Security
 
         /// <summary>
         /// Creates or opens the system-wide clean shutdown manual-reset event.
-        /// Configures DACL to allow FullControl to Everyone (WorldSid) so both
-        /// elevated services and user-session processes can interact with it.
+        /// Configures DACL to allow FullControl to LocalSystem, Administrators, and the creator SID,
+        /// while restricting WorldSid (Everyone) to read-only synchronization rights so unprivileged
+        /// processes cannot spoof a clean shutdown signal.
         /// </summary>
         public static EventWaitHandle CreateOrOpenShutdownEvent(out bool createdNew)
         {
             try
             {
                 var security = new EventWaitHandleSecurity();
+
+                // 1. LocalSystem FullControl
+                security.AddAccessRule(new EventWaitHandleAccessRule(
+                    new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+                    EventWaitHandleRights.FullControl,
+                    AccessControlType.Allow));
+
+                // 2. Builtin Administrators FullControl
+                security.AddAccessRule(new EventWaitHandleAccessRule(
+                    new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+                    EventWaitHandleRights.FullControl,
+                    AccessControlType.Allow));
+
+                // 3. Creator/Current Process Owner FullControl (supports standalone/test execution)
+                var currentUserSid = WindowsIdentity.GetCurrent().User;
+                if (currentUserSid != null)
+                {
+                    security.AddAccessRule(new EventWaitHandleAccessRule(
+                        currentUserSid,
+                        EventWaitHandleRights.FullControl,
+                        AccessControlType.Allow));
+                }
+
+                // 4. Everyone (WorldSid) Synchronize & ReadPermissions only (cannot call Set/Reset unless admin/owner)
                 var worldSid = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
                 security.AddAccessRule(new EventWaitHandleAccessRule(
                     worldSid,
-                    EventWaitHandleRights.FullControl,
+                    EventWaitHandleRights.Synchronize | EventWaitHandleRights.ReadPermissions,
                     AccessControlType.Allow));
 
                 return EventWaitHandleAcl.Create(

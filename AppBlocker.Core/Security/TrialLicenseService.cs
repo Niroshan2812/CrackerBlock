@@ -38,12 +38,12 @@ namespace AppBlocker.Core.Security
         private const string ActivationSalt = "CB_SECRET_ACTIVATION_SALT_2026";
         private const string RegistrySubKey = @"Software\AppBlocker";
 
-        // Master bypass unlock keys for evaluation administration
-        private static readonly string[] MasterKeys = new[]
+        // SHA-256 digests of master evaluation keys (prevents plaintext key extraction via binary strings inspection)
+        private static readonly string[] MasterKeyDigests = new[]
         {
-            "CB-TEST-2026-UNLK",
-            "CB-EVAL-3DAYS-PASS",
-            "CB-PRO-LIFETIME-KEY"
+            "92884512B83EF8DB5B8F0B48F49F8DBBC7EB8F7ED2BBCBDC742E1C190F5F385F",
+            "FDF6779714078811856E41B0DB9940B0EE1B1D3A8F47CAF46D05CE46EE9FECC6",
+            "8DE9C0FCB17B3616A5B73DC994F484D67301D0C8B700E88527B1DF6C0352E9A7"
         };
 
         private readonly string _licenseFilePath;
@@ -179,10 +179,12 @@ namespace AppBlocker.Core.Security
 
             lock (_lock)
             {
-                // 1. Check Master Unlock Keys
-                foreach (var master in MasterKeys)
+                // 1. Check Master Unlock Key SHA-256 Digests
+                using var sha = SHA256.Create();
+                var inputDigest = Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(cleanKey)));
+                foreach (var digest in MasterKeyDigests)
                 {
-                    if (string.Equals(cleanKey, master, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(inputDigest, digest, StringComparison.OrdinalIgnoreCase))
                     {
                         ApplyActivation(cleanKey);
                         message = "Full license activated successfully with Master Evaluation Key!";
@@ -343,6 +345,19 @@ namespace AppBlocker.Core.Security
             {
                 if (OperatingSystem.IsWindows())
                 {
+                    // 1. Check machine-wide HKLM first (protected against standard user deletion)
+                    try
+                    {
+                        using var hklmKey = Registry.LocalMachine.OpenSubKey(RegistrySubKey, false);
+                        var hklmVal = hklmKey?.GetValue("InstallDateUtc") as string;
+                        if (!string.IsNullOrEmpty(hklmVal) && DateTime.TryParse(hklmVal, out var parsedHklm))
+                        {
+                            return parsedHklm.ToUniversalTime();
+                        }
+                    }
+                    catch { }
+
+                    // 2. Fallback to HKCU
                     using var key = Registry.CurrentUser.OpenSubKey(RegistrySubKey, false);
                     var val = key?.GetValue("InstallDateUtc") as string;
                     if (!string.IsNullOrEmpty(val) && DateTime.TryParse(val, out var parsed))
@@ -361,8 +376,16 @@ namespace AppBlocker.Core.Security
             {
                 if (OperatingSystem.IsWindows())
                 {
+                    var iso = installDate.ToString("O");
+                    try
+                    {
+                        using var hklmKey = Registry.LocalMachine.CreateSubKey(RegistrySubKey, true);
+                        hklmKey?.SetValue("InstallDateUtc", iso);
+                    }
+                    catch { }
+
                     using var key = Registry.CurrentUser.CreateSubKey(RegistrySubKey, true);
-                    key?.SetValue("InstallDateUtc", installDate.ToString("O"));
+                    key?.SetValue("InstallDateUtc", iso);
                 }
             }
             catch { }

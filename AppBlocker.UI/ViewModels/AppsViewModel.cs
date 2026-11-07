@@ -294,6 +294,7 @@ namespace AppBlocker.UI.ViewModels
 
                     // Send IPC notification
                     await _ipcClient.RemoveAppRuleAsync(item.Id);
+                    await _ipcClient.ToggleAppRuleAsync(item.Id);
                     await _ipcClient.ReloadRulesAsync();
 
                     SetStatus($"Rule for '{item.ProcessName}' removed.", true);
@@ -324,6 +325,7 @@ namespace AppBlocker.UI.ViewModels
                     entity.IsActive = !entity.IsActive;
                     await db.SaveChangesAsync();
 
+                    await _ipcClient.ToggleAppRuleAsync(item.Id);
                     await _ipcClient.ReloadRulesAsync();
                     SetStatus($"Rule for '{item.ProcessName}' is now {(entity.IsActive ? "Active" : "Disabled")}.", true);
                     await LoadRulesAsync();

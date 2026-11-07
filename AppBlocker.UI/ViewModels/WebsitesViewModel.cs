@@ -216,8 +216,11 @@ namespace AppBlocker.UI.ViewModels
                 // Send IPC message to Worker Service to update proxy filtering engine immediately
                 var ipcResp = await _ipcClient.AddWebRuleAsync(cleanDomain, SelectedSchedule, redirect);
 
-                // Ensure local user WinINet proxy settings are active and refreshed
-                HttpsProxyFilteringEngine.ConfigureWindowsProxy(enable: true);
+                // Only enable local user WinINet proxy settings if the background proxy service is active
+                if (ipcResp.Success)
+                {
+                    HttpsProxyFilteringEngine.ConfigureWindowsProxy(enable: true);
+                }
 
                 SetStatus(string.IsNullOrWhiteSpace(redirect)
                     ? $"Domain '{cleanDomain}' blocked successfully! Service: {ipcResp.Message}"
@@ -260,6 +263,7 @@ namespace AppBlocker.UI.ViewModels
 
                     // Send IPC update
                     await _ipcClient.RemoveWebRuleAsync(item.Id);
+                    await _ipcClient.ToggleWebRuleAsync(item.Id);
                     await _ipcClient.ReloadRulesAsync();
 
                     SetStatus($"Domain '{item.UrlOrKeyword}' unblocked.", true);
@@ -290,6 +294,7 @@ namespace AppBlocker.UI.ViewModels
                     entity.IsActive = !entity.IsActive;
                     await db.SaveChangesAsync();
 
+                    await _ipcClient.ToggleWebRuleAsync(item.Id);
                     await _ipcClient.ReloadRulesAsync();
                     SetStatus($"Domain '{item.UrlOrKeyword}' is now {(entity.IsActive ? "Active" : "Paused")}.", true);
                     await LoadRulesAsync();

@@ -1,10 +1,12 @@
 using System;
+using AppBlocker.Core.Abstractions;
 using Microsoft.Win32;
 
 namespace AppBlocker.Core.Security
 {
-    public class BrowserHardeningService
+    public class BrowserHardeningService : IBrowserHardeningProvider
     {
+        public TargetPlatform Platform => TargetPlatform.Windows;
         private static readonly string[] BrowserPolicyPaths = new[]
         {
             @"Software\Policies\Google\Chrome",

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using AppBlocker.Core.Abstractions;
 using AppBlocker.Core.Data;
 using AppBlocker.Core.Models;
 using Microsoft.EntityFrameworkCore;
@@ -16,8 +17,9 @@ using Titanium.Web.Proxy.Models;
 
 namespace AppBlocker.Core.Enforcement
 {
-    public class HttpsProxyFilteringEngine : IDisposable
+    public class HttpsProxyFilteringEngine : IWebFilteringProvider, IDisposable
     {
+        public TargetPlatform Platform => TargetPlatform.Windows;
         private readonly ProxyServer _proxyServer;
         private readonly ExplicitProxyEndPoint _explicitEndPoint;
         private readonly List<WebRule> _activeRules = new();
@@ -319,42 +321,56 @@ namespace AppBlocker.Core.Enforcement
 
                     if (!string.IsNullOrWhiteSpace(redirectUrl))
                     {
-                        // Normalize target redirect URL scheme
+                        // Normalize target redirect URL scheme and block dangerous schemes (e.g. javascript:, data:)
                         if (!redirectUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
                             !redirectUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                         {
+                            if (redirectUrl.Contains(':'))
+                            {
+                                // Reject non-HTTP(S) schemes such as javascript: or data:
+                                return;
+                            }
                             redirectUrl = "https://" + redirectUrl;
                         }
 
+                        if (!Uri.TryCreate(redirectUrl, UriKind.Absolute, out var targetUri) ||
+                            (targetUri.Scheme != Uri.UriSchemeHttp && targetUri.Scheme != Uri.UriSchemeHttps))
+                        {
+                            return;
+                        }
+
                         // Prevent infinite redirect loop if redirectUrl target matches current host
-                        if (Uri.TryCreate(redirectUrl, UriKind.Absolute, out var targetUri) &&
-                            string.Equals(targetUri.Host, host, StringComparison.OrdinalIgnoreCase))
+                        if (string.Equals(targetUri.Host, host, StringComparison.OrdinalIgnoreCase))
                         {
                             return; // Do not redirect back to the blocked host
                         }
 
-                        _logger?.Invoke($"[PROXY REDIRECT] {host} -> {redirectUrl}");
+                        var safeRedirectUri = targetUri.AbsoluteUri;
+                        var htmlEncodedRedirect = WebUtility.HtmlEncode(safeRedirectUri);
+                        var jsEncodedRedirect = System.Text.Json.JsonSerializer.Serialize(safeRedirectUri);
+
+                        _logger?.Invoke($"[PROXY REDIRECT] {host} -> {safeRedirectUri}");
 
                         var redirectHtml = $@"<!DOCTYPE html>
 <html>
 <head>
     <meta charset=""utf-8"">
-    <meta http-equiv=""refresh"" content=""0; url={redirectUrl}"">
+    <meta http-equiv=""refresh"" content=""0; url={htmlEncodedRedirect}"">
     <title>AppBlocker Redirecting...</title>
-    <script>window.location.replace(""{redirectUrl}"");</script>
+    <script>window.location.replace({jsEncodedRedirect});</script>
 </head>
 <body style=""background:#0F111A;color:#F8FAFC;font-family:Segoe UI,Roboto,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;"">
     <div style=""text-align:center;background:#1A1D2D;padding:32px;border-radius:12px;border:1px solid #282C42;"">
         <h2 style=""margin:0 0 10px 0;color:#06B6D4;"">🛡️ AppBlocker Redirect</h2>
         <p style=""color:#94A3B8;margin:0 0 16px 0;"">Navigating to designated URL:</p>
-        <p><a href=""{redirectUrl}"" style=""color:#8B5CF6;font-weight:bold;text-decoration:none;"">{redirectUrl}</a></p>
+        <p><a href=""{htmlEncodedRedirect}"" style=""color:#8B5CF6;font-weight:bold;text-decoration:none;"">{htmlEncodedRedirect}</a></p>
     </div>
 </body>
 </html>";
 
                         var headers = new Dictionary<string, HttpHeader>(StringComparer.OrdinalIgnoreCase)
                         {
-                            ["Location"] = new HttpHeader("Location", redirectUrl),
+                            ["Location"] = new HttpHeader("Location", safeRedirectUri),
                             ["Cache-Control"] = new HttpHeader("Cache-Control", "no-cache, no-store, must-revalidate")
                         };
 

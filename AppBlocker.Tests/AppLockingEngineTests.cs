@@ -61,6 +61,19 @@ namespace AppBlocker.Tests
         }
 
         [Fact]
+        public void ProcessSafetyGuard_DetectsSpoofedSystemProcessOutsideWindowsDirectory()
+        {
+            var winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            var legitSvchost = Path.Combine(winDir, "System32", "svchost.exe");
+            var spoofedSvchost = @"C:\Users\Student\Downloads\svchost.exe";
+            var spoofedExplorer = @"D:\Games\Roblox\explorer.exe";
+
+            Assert.True(ProcessSafetyGuard.IsLegitimateSystemExecutablePath("svchost", legitSvchost));
+            Assert.False(ProcessSafetyGuard.IsLegitimateSystemExecutablePath("svchost", spoofedSvchost));
+            Assert.False(ProcessSafetyGuard.IsLegitimateSystemExecutablePath("explorer.exe", spoofedExplorer));
+        }
+
+        [Fact]
         public void AppLockingEngine_TemporaryUnlock_PreventsBlockingUntilExpired()
         {
             var engine = new AppLockingEngine();

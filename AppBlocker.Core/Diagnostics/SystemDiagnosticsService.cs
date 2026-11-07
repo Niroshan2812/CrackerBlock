@@ -172,16 +172,17 @@ namespace AppBlocker.Core.Diagnostics
 
             int repairedCount = 0;
 
-            // 1. Repair Watchdog
+            // 1. Repair Watchdog (only launch companion watchdog if AppBlocker.Service is actually active)
             if (targetIds == null || targetIds.Contains(IdWatchdogGuard))
             {
                 var (wdRunning, _, _) = CheckWatchdogProcess();
-                if (!wdRunning)
+                var (svcRunning, svcPid, _) = CheckServiceProcess();
+                if (!wdRunning && svcRunning && svcPid > 0)
                 {
                     try
                     {
                         var coordinator = new WatchdogCoordinator(_logger);
-                        var proc = coordinator.LaunchWatchdog(Process.GetCurrentProcess().Id);
+                        var proc = coordinator.LaunchWatchdog(svcPid);
                         if (proc != null) repairedCount++;
                     }
                     catch (Exception ex)
@@ -191,12 +192,22 @@ namespace AppBlocker.Core.Diagnostics
                 }
             }
 
-            // 2. Repair Windows System Proxy
+            // 2. Repair Windows System Proxy (ONLY if the proxy engine is actually listening or available,
+            // so we never route browser traffic to a dead port 18888 when the service is offline!)
             if (targetIds == null || targetIds.Contains(IdWinInetProxy))
             {
                 try
                 {
-                    HttpsProxyFilteringEngine.ConfigureWindowsProxy(true, "127.0.0.1:18888");
+                    bool proxyReady = _httpsProxyEngine != null || await IsPortListeningAsync(18888);
+                    if (proxyReady)
+                    {
+                        HttpsProxyFilteringEngine.ConfigureWindowsProxy(true, "127.0.0.1:18888");
+                    }
+                    else
+                    {
+                        // If proxy port 18888 is not listening, disable the dangling proxy to restore internet connectivity
+                        HttpsProxyFilteringEngine.ConfigureWindowsProxy(false);
+                    }
                     HttpsProxyFilteringEngine.NotifyWinINet();
                     repairedCount++;
                 }

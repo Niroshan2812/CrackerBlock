@@ -168,6 +168,8 @@ namespace AppBlocker.Watchdog
             }
         }
 
+        private const long MaxLogFileBytes = 5 * 1024 * 1024; // 5 MB log rotation cap
+
         private static void LogMessage(string message)
         {
             var line = $"[{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff}] [Watchdog] {message}";
@@ -179,6 +181,18 @@ namespace AppBlocker.Watchdog
                 {
                     Directory.CreateDirectory(dir);
                 }
+
+                // Rotate watchdog.log if it exceeds 5 MB to prevent unbounded disk growth
+                if (File.Exists(LogFilePath))
+                {
+                    var fileInfo = new FileInfo(LogFilePath);
+                    if (fileInfo.Length >= MaxLogFileBytes)
+                    {
+                        var archivePath = LogFilePath + ".old";
+                        File.Move(LogFilePath, archivePath, overwrite: true);
+                    }
+                }
+
                 File.AppendAllText(LogFilePath, line + Environment.NewLine);
             }
             catch

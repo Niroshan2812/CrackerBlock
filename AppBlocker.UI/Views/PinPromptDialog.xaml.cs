@@ -50,6 +50,14 @@ namespace AppBlocker.UI.Views
                 return;
             }
 
+            if (_pinService.IsLockedOut(out var lockoutRem))
+            {
+                TxtError.Text = $"Too many failed attempts. Try again in {System.Math.Ceiling(lockoutRem.TotalSeconds)}s.";
+                TxtError.Visibility = Visibility.Visible;
+                PbPin.Password = string.Empty;
+                return;
+            }
+
             TxtError.Visibility = Visibility.Collapsed;
             var isValid = await _pinService.ValidateMasterPinAsync(pin);
             if (isValid)
@@ -59,7 +67,9 @@ namespace AppBlocker.UI.Views
             }
             else
             {
-                TxtError.Text = "Incorrect PIN. Authorization denied.";
+                TxtError.Text = _pinService.IsLockedOut(out var triggeredRem)
+                    ? $"Locked out for {System.Math.Ceiling(triggeredRem.TotalSeconds)}s due to failed attempts."
+                    : "Incorrect PIN. Authorization denied.";
                 TxtError.Visibility = Visibility.Visible;
                 PbPin.Password = string.Empty;
                 PbPin.Focus();

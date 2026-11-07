@@ -66,6 +66,12 @@ namespace AppBlocker.UI.Services
             return await _client.SendCommandAsync(IpcConstants.Commands.RemoveAppRule, dto);
         }
 
+        public async Task<IpcResponse> ToggleAppRuleAsync(int ruleId)
+        {
+            var dto = new RuleUpdateDto { RuleType = "App", RuleId = ruleId };
+            return await _client.SendCommandAsync(IpcConstants.Commands.ToggleAppRule, dto);
+        }
+
         public async Task<IpcResponse> AddWebRuleAsync(string urlOrDomain, string scheduleType = "Always", string? redirectUrl = null)
         {
             var dto = new RuleUpdateDto
@@ -83,6 +89,12 @@ namespace AppBlocker.UI.Services
         {
             var dto = new RuleUpdateDto { RuleType = "Web", RuleId = ruleId };
             return await _client.SendCommandAsync(IpcConstants.Commands.RemoveWebRule, dto);
+        }
+
+        public async Task<IpcResponse> ToggleWebRuleAsync(int ruleId)
+        {
+            var dto = new RuleUpdateDto { RuleType = "Web", RuleId = ruleId };
+            return await _client.SendCommandAsync(IpcConstants.Commands.ToggleWebRule, dto);
         }
 
         public async Task<IpcResponse> FlushDnsAsync()

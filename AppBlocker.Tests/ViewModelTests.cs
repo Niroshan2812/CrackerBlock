@@ -23,7 +23,7 @@ namespace AppBlocker.Tests
             using var db = new AppBlockerDbContext(_testDbPath);
             db.Database.EnsureCreated();
 
-            _pinService = new PinSecurityService();
+            _pinService = new PinSecurityService(_testDbPath);
             _ipcClient = new IpcClientService();
         }
 

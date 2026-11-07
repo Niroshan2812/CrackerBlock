@@ -34,6 +34,8 @@ namespace AppBlocker.Service
         private volatile bool _isBlockingPaused = false;
         private DateTime? _pauseUntil = null;
         private DateTime _lastWebScheduleCheck = DateTime.MinValue;
+        private DateTime _lastLogRetentionCheck = DateTime.MinValue;
+        private const int LogRetentionDays = 30;
 
         public Worker(ILogger<Worker> logger)
         {
@@ -219,6 +221,13 @@ namespace AppBlocker.Service
                             await _httpsProxyEngine.LoadRulesFromDatabaseAsync();
                         }
                         catch { }
+                    }
+
+                    // Daily Audit Log Retention Pruning (keep database lean, retaining last 30 days)
+                    if (DateTime.UtcNow - _lastLogRetentionCheck >= TimeSpan.FromHours(24))
+                    {
+                        _lastLogRetentionCheck = DateTime.UtcNow;
+                        await PruneExpiredLogsAsync(stoppingToken);
                     }
                 }
 
@@ -595,6 +604,34 @@ namespace AppBlocker.Service
                     return IpcResponse.Ok(request.Id, $"App rule '{procName}' removed and engine reloaded.");
                 }
 
+                case IpcConstants.Commands.ToggleAppRule:
+                {
+                    var ruleDto = request.GetPayload<RuleUpdateDto>();
+                    if (ruleDto == null)
+                    {
+                        return IpcResponse.Error(request.Id, "Invalid App Rule payload.");
+                    }
+
+                    await using var db = AppBlockerDbContext.CreateContext();
+                    var rule = await db.AppRules.FindAsync(ruleDto.RuleId);
+                    if (rule == null)
+                    {
+                        return IpcResponse.Error(request.Id, "App rule not found.");
+                    }
+
+                    rule.IsActive = !rule.IsActive;
+                    db.Logs.Add(new SystemLog
+                    {
+                        Timestamp = DateTime.UtcNow,
+                        EventType = "Rule Updated",
+                        Description = $"App Rule '{rule.ProcessName}' toggled to {(rule.IsActive ? "Active" : "Disabled")}."
+                    });
+                    await db.SaveChangesAsync();
+
+                    await _appLockingEngine.LoadRulesAsync();
+                    return IpcResponse.Ok(request.Id, $"App rule '{rule.ProcessName}' is now {(rule.IsActive ? "Active" : "Disabled")}.", new { IsActive = rule.IsActive });
+                }
+
                 case IpcConstants.Commands.AddWebRule:
                 {
                     var ruleDto = request.GetPayload<RuleUpdateDto>();
@@ -680,6 +717,34 @@ namespace AppBlocker.Service
                     catch { }
 
                     return IpcResponse.Ok(request.Id, $"Web rule '{domainName}' removed and proxy reloaded.");
+                }
+
+                case IpcConstants.Commands.ToggleWebRule:
+                {
+                    var ruleDto = request.GetPayload<RuleUpdateDto>();
+                    if (ruleDto == null)
+                    {
+                        return IpcResponse.Error(request.Id, "Invalid Web Rule payload.");
+                    }
+
+                    await using var db = AppBlockerDbContext.CreateContext();
+                    var rule = await db.WebRules.FindAsync(ruleDto.RuleId);
+                    if (rule == null)
+                    {
+                        return IpcResponse.Error(request.Id, "Web rule not found.");
+                    }
+
+                    rule.IsActive = !rule.IsActive;
+                    db.Logs.Add(new SystemLog
+                    {
+                        Timestamp = DateTime.UtcNow,
+                        EventType = "Rule Updated",
+                        Description = $"Web Rule '{rule.UrlOrKeyword}' toggled to {(rule.IsActive ? "Active" : "Paused")}."
+                    });
+                    await db.SaveChangesAsync();
+
+                    await _httpsProxyEngine.LoadRulesFromDatabaseAsync();
+                    return IpcResponse.Ok(request.Id, $"Web rule '{rule.UrlOrKeyword}' is now {(rule.IsActive ? "Active" : "Paused")}.", new { IsActive = rule.IsActive });
                 }
 
                 case IpcConstants.Commands.SetTaskManagerState:
@@ -793,21 +858,13 @@ namespace AppBlocker.Service
 
                 case IpcConstants.Commands.StopFocusSession:
                 {
-                    var force = false;
-                    if (!string.IsNullOrEmpty(request.Payload))
+                    // Security hardening: Never allow IPC callers to force-stop an active Strict Nuclear Mode session
+                    if (_focusSessionService.IsStrictNuclearMode)
                     {
-                        try
-                        {
-                            var doc = System.Text.Json.JsonDocument.Parse(request.Payload);
-                            if (doc.RootElement.TryGetProperty("Force", out var forceProp))
-                            {
-                                force = forceProp.GetBoolean();
-                            }
-                        }
-                        catch { }
+                        return IpcResponse.Error(request.Id, "Cannot stop focus session: Strict Nuclear Mode is actively locked down.");
                     }
 
-                    var stopped = _focusSessionService.StopSession(force);
+                    var stopped = _focusSessionService.StopSession(force: false);
                     SyncFocusState();
 
                     if (!stopped)
@@ -1019,6 +1076,26 @@ namespace AppBlocker.Service
 
                 default:
                     return IpcResponse.Error(request.Id, $"Unknown command: '{request.Command}'");
+            }
+        }
+
+        private async Task PruneExpiredLogsAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                var cutoff = DateTime.UtcNow.AddDays(-LogRetentionDays);
+                await using var db = AppBlockerDbContext.CreateContext();
+                var oldLogs = await db.Logs.Where(l => l.Timestamp < cutoff).ToListAsync(cancellationToken);
+                if (oldLogs.Count > 0)
+                {
+                    db.Logs.RemoveRange(oldLogs);
+                    await db.SaveChangesAsync(cancellationToken);
+                    _logger.LogInformation("Pruned {Count} audit log entries older than {Days} days.", oldLogs.Count, LogRetentionDays);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to prune expired audit logs.");
             }
         }
     }

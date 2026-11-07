@@ -15,6 +15,9 @@ namespace AppBlocker.Core.Models
         [MaxLength(256)]
         public string PinHash { get; set; } = string.Empty;
 
+        [MaxLength(256)]
+        public string? RecoveryKeyHash { get; set; }
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         public DateTime? LastLoginAt { get; set; }

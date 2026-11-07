@@ -96,6 +96,7 @@ namespace AppBlocker.Core.Data
             {
                 entity.HasKey(e => e.Id);
                 entity.Property(e => e.PinHash).IsRequired().HasMaxLength(256);
+                entity.Property(e => e.RecoveryKeyHash).HasMaxLength(256);
             });
 
             // AppRule configuration
