@@ -41,13 +41,19 @@
                 <TextBlock Text="{loc:Loc Brand_Subtitle}" FontSize="13" Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" Margin="0,4,0,20" />
 
                 <!-- Mode Indicator -->
-                <Border CornerRadius="8" Padding="12,8" Margin="0,0,0,20" HorizontalAlignment="Stretch">
+                <Border CornerRadius="8" Padding="12,8" Margin="0,0,0,16" HorizontalAlignment="Stretch">
                     <Border.Style>
                         <Style TargetType="Border">
                             <Setter Property="Background" Value="#1E2235" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsSetupMode}" Value="True">
                                     <Setter Property="Background" Value="#2A1B3D" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsRecoveryKeyDisplayMode}" Value="True">
+                                    <Setter Property="Background" Value="#1C2E38" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsRecoveryMode}" Value="True">
+                                    <Setter Property="Background" Value="#3B261D" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
@@ -62,95 +68,19 @@
                                         <Setter Property="Text" Value="{loc:Loc Lock_SetupTitle}" />
                                         <Setter Property="Foreground" Value="{StaticResource AccentCyanBrush}" />
                                     </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsRecoveryKeyDisplayMode}" Value="True">
+                                        <Setter Property="Text" Value="🔑 Emergency Recovery Key Generated" />
+                                        <Setter Property="Foreground" Value="{StaticResource AccentCyanBrush}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsRecoveryMode}" Value="True">
+                                        <Setter Property="Text" Value="⚠️ Emergency PIN Recovery Mode" />
+                                        <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                    </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
                 </Border>
-
-                <!-- PIN Input Box -->
-                <TextBlock Text="{loc:Loc Lock_MasterPin}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
-                <Grid Margin="0,0,0,12">
-                    <PasswordBox x:Name="MasterPasswordBox"
-                                 FontSize="20"
-                                 FontWeight="Bold"
-                                 HorizontalContentAlignment="Center"
-                                 Style="{StaticResource ModernPasswordBox}"
-                                 Padding="38,10,38,10"
-                                 Visibility="{Binding IsPinVisible, Converter={StaticResource InverseBoolToVisConverter}}" />
-                    <TextBox x:Name="MasterTextBox"
-                             Text="{Binding PinInput, UpdateSourceTrigger=PropertyChanged}"
-                             FontSize="20"
-                             FontWeight="Bold"
-                             HorizontalContentAlignment="Center"
-                             Style="{StaticResource ModernTextBox}"
-                             Padding="38,10,38,10"
-                             Visibility="{Binding IsPinVisible, Converter={StaticResource BoolToVisConverter}}" />
-                    <Button Command="{Binding TogglePinVisibilityCommand}"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Center"
-                            Margin="0,0,8,0"
-                            Width="34" Height="34"
-                            Style="{StaticResource ModernSecondaryButton}"
-                            Padding="0"
-                            ToolTip="{loc:Loc Lock_ShowPin}">
-                        <TextBlock FontSize="14">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Text" Value="👁️" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsPinVisible}" Value="True">
-                                            <Setter Property="Text" Value="🙈" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </Button>
-                </Grid>
-
-                <!-- Confirm PIN Box (Shown in Setup Mode only) -->
-                <StackPanel Visibility="{Binding IsSetupMode, Converter={StaticResource BoolToVisConverter}}">
-                    <TextBlock Text="{loc:Loc Lock_ConfirmPin}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
-                    <Grid Margin="0,0,0,16">
-                        <PasswordBox x:Name="ConfirmPasswordBox"
-                                     FontSize="20"
-                                     FontWeight="Bold"
-                                     HorizontalContentAlignment="Center"
-                                     Style="{StaticResource ModernPasswordBox}"
-                                     Padding="38,10,38,10"
-                                     Visibility="{Binding IsConfirmPinVisible, Converter={StaticResource InverseBoolToVisConverter}}" />
-                        <TextBox x:Name="ConfirmTextBox"
-                                 Text="{Binding ConfirmPinInput, UpdateSourceTrigger=PropertyChanged}"
-                                 FontSize="20"
-                                 FontWeight="Bold"
-                                 HorizontalContentAlignment="Center"
-                                 Style="{StaticResource ModernTextBox}"
-                                 Padding="38,10,38,10"
-                                 Visibility="{Binding IsConfirmPinVisible, Converter={StaticResource BoolToVisConverter}}" />
-                        <Button Command="{Binding ToggleConfirmPinVisibilityCommand}"
-                                HorizontalAlignment="Right"
-                                VerticalAlignment="Center"
-                                Margin="0,0,8,0"
-                                Width="34" Height="34"
-                                Style="{StaticResource ModernSecondaryButton}"
-                                Padding="0"
-                                ToolTip="{loc:Loc Lock_ShowPin}">
-                            <TextBlock FontSize="14">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Text" Value="👁️" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsConfirmPinVisible}" Value="True">
-                                                <Setter Property="Text" Value="🙈" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </Button>
-                    </Grid>
-                </StackPanel>
 
                 <!-- Status / Error Notification -->
                 <Border CornerRadius="6" Padding="10,8" Margin="0,0,0,16"
@@ -179,55 +109,222 @@
                     </TextBlock>
                 </Border>
 
-                <!-- Numeric Keypad Grid -->
-                <Grid Margin="0,0,0,16">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="46" />
-                        <RowDefinition Height="46" />
-                        <RowDefinition Height="46" />
-                        <RowDefinition Height="46" />
-                    </Grid.RowDefinitions>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
+                <!-- PANEL 1: Recovery Key Generated Notification (Shown after initial setup or reset) -->
+                <StackPanel Visibility="{Binding IsRecoveryKeyDisplayMode, Converter={StaticResource BoolToVisConverter}}">
+                    <Border Background="#1C2438" BorderBrush="{StaticResource AccentCyanBrush}" BorderThickness="1.5" CornerRadius="12" Padding="20" Margin="0,0,0,16">
+                        <StackPanel>
+                            <TextBlock Text="🔑 Emergency Recovery Key" FontSize="16" FontWeight="Bold" Foreground="{StaticResource AccentCyanBrush}" HorizontalAlignment="Center" Margin="0,0,0,8" />
+                            <TextBlock Text="Please save this recovery key in a safe place. If you ever forget your Master PIN, this key is required to reset your PIN and access CrackerBlock."
+                                       FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,16" />
+                            <Border Background="#0F111A" BorderBrush="#3B4263" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,12">
+                                <TextBox Text="{Binding GeneratedRecoveryKey, Mode=OneWay}"
+                                         IsReadOnly="True"
+                                         FontSize="18"
+                                         FontWeight="Bold"
+                                         FontFamily="Consolas, Courier New, monospace"
+                                         Foreground="{StaticResource AccentCyanBrush}"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         HorizontalContentAlignment="Center" />
+                            </Border>
+                            <Button Command="{Binding CopyRecoveryKeyCommand}" Style="{StaticResource ModernSecondaryButton}" Height="36" Margin="0,0,0,4">
+                                <TextBlock Text="{Binding CopyButtonText}" FontSize="12" FontWeight="SemiBold" />
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                    <Button Command="{Binding DismissRecoveryKeyDisplayCommand}" Style="{StaticResource ModernPrimaryButton}" Height="44">
+                        <TextBlock Text="Proceed to Dashboard ➔" FontSize="14" FontWeight="Bold" />
+                    </Button>
+                </StackPanel>
 
-                    <Button Grid.Row="0" Grid.Column="0" Content="1" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="1" FontSize="16" />
-                    <Button Grid.Row="0" Grid.Column="1" Content="2" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="2" FontSize="16" />
-                    <Button Grid.Row="0" Grid.Column="2" Content="3" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="3" FontSize="16" />
+                <!-- PANEL 2: Emergency Recovery Reset Form -->
+                <StackPanel Visibility="{Binding IsRecoveryMode, Converter={StaticResource BoolToVisConverter}}">
+                    <TextBlock Text="Emergency Recovery Key (CB-XXXX-XXXX-XXXX)" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
+                    <TextBox Text="{Binding RecoveryKeyInput, UpdateSourceTrigger=PropertyChanged}"
+                             FontSize="16"
+                             FontWeight="Bold"
+                             FontFamily="Consolas, Courier New, monospace"
+                             HorizontalContentAlignment="Center"
+                             Style="{StaticResource ModernTextBox}"
+                             Padding="10"
+                             Margin="0,0,0,12" />
 
-                    <Button Grid.Row="1" Grid.Column="0" Content="4" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="4" FontSize="16" />
-                    <Button Grid.Row="1" Grid.Column="1" Content="5" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="5" FontSize="16" />
-                    <Button Grid.Row="1" Grid.Column="2" Content="6" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="6" FontSize="16" />
+                    <TextBlock Text="New Master PIN (at least 4 digits)" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
+                    <TextBox Text="{Binding NewPinAfterRecovery, UpdateSourceTrigger=PropertyChanged}"
+                             FontSize="18"
+                             FontWeight="Bold"
+                             HorizontalContentAlignment="Center"
+                             Style="{StaticResource ModernTextBox}"
+                             Padding="10"
+                             Margin="0,0,0,12" />
 
-                    <Button Grid.Row="2" Grid.Column="0" Content="7" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="7" FontSize="16" />
-                    <Button Grid.Row="2" Grid.Column="1" Content="8" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="8" FontSize="16" />
-                    <Button Grid.Row="2" Grid.Column="2" Content="9" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="9" FontSize="16" />
+                    <TextBlock Text="Confirm New Master PIN" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
+                    <TextBox Text="{Binding ConfirmNewPinAfterRecovery, UpdateSourceTrigger=PropertyChanged}"
+                             FontSize="18"
+                             FontWeight="Bold"
+                             HorizontalContentAlignment="Center"
+                             Style="{StaticResource ModernTextBox}"
+                             Padding="10"
+                             Margin="0,0,0,16" />
 
-                    <Button Grid.Row="3" Grid.Column="0" Content="C" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding ClearCommand}" Foreground="{StaticResource DangerBrush}" FontSize="14" FontWeight="Bold" />
-                    <Button Grid.Row="3" Grid.Column="1" Content="0" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="0" FontSize="16" />
-                    <Button Grid.Row="3" Grid.Column="2" Content="⌫" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding BackspaceCommand}" FontSize="16" />
-                </Grid>
+                    <Button Command="{Binding SubmitRecoveryCommand}" Style="{StaticResource ModernPrimaryButton}" Height="44" Margin="0,0,0,10">
+                        <TextBlock Text="Reset Master PIN &amp; Unlock" FontSize="13" FontWeight="Bold" />
+                    </Button>
 
-                <!-- Action Submit Button -->
-                <Button Command="{Binding SubmitCommand}" Style="{StaticResource ModernPrimaryButton}" Height="44">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="🔓  " FontSize="14" />
-                        <TextBlock FontSize="14" FontWeight="Bold">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Text" Value="{loc:Loc Lock_UnlockBtn}" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsSetupMode}" Value="True">
-                                            <Setter Property="Text" Value="{loc:Loc Lock_SetupBtn}" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
+                    <Button Command="{Binding CancelRecoveryModeCommand}" Style="{StaticResource ModernSecondaryButton}" Height="36">
+                        <TextBlock Text="← Back to PIN Login" FontSize="12" />
+                    </Button>
+                </StackPanel>
+
+                <!-- PANEL 3: Standard PIN Entry & Keypad -->
+                <StackPanel Visibility="{Binding IsRecoveryKeyDisplayMode, Converter={StaticResource InverseBoolToVisConverter}}">
+                    <StackPanel Visibility="{Binding IsRecoveryMode, Converter={StaticResource InverseBoolToVisConverter}}">
+                        <!-- PIN Input Box -->
+                        <TextBlock Text="{loc:Loc Lock_MasterPin}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
+                        <Grid Margin="0,0,0,12">
+                            <PasswordBox x:Name="MasterPasswordBox"
+                                         FontSize="20"
+                                         FontWeight="Bold"
+                                         HorizontalContentAlignment="Center"
+                                         Style="{StaticResource ModernPasswordBox}"
+                                         Padding="38,10,38,10"
+                                         Visibility="{Binding IsPinVisible, Converter={StaticResource InverseBoolToVisConverter}}" />
+                            <TextBox x:Name="MasterTextBox"
+                                     Text="{Binding PinInput, UpdateSourceTrigger=PropertyChanged}"
+                                     FontSize="20"
+                                     FontWeight="Bold"
+                                     HorizontalContentAlignment="Center"
+                                     Style="{StaticResource ModernTextBox}"
+                                     Padding="38,10,38,10"
+                                     Visibility="{Binding IsPinVisible, Converter={StaticResource BoolToVisConverter}}" />
+                            <Button Command="{Binding TogglePinVisibilityCommand}"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,8,0"
+                                    Width="34" Height="34"
+                                    Style="{StaticResource ModernSecondaryButton}"
+                                    Padding="0"
+                                    ToolTip="{loc:Loc Lock_ShowPin}">
+                                <TextBlock FontSize="14">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Text" Value="👁️" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsPinVisible}" Value="True">
+                                                    <Setter Property="Text" Value="🙈" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Button>
+                        </Grid>
+
+                        <!-- Confirm PIN Box (Shown in Setup Mode only) -->
+                        <StackPanel Visibility="{Binding IsSetupMode, Converter={StaticResource BoolToVisConverter}}">
+                            <TextBlock Text="{loc:Loc Lock_ConfirmPin}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
+                            <Grid Margin="0,0,0,16">
+                                <PasswordBox x:Name="ConfirmPasswordBox"
+                                             FontSize="20"
+                                             FontWeight="Bold"
+                                             HorizontalContentAlignment="Center"
+                                             Style="{StaticResource ModernPasswordBox}"
+                                             Padding="38,10,38,10"
+                                             Visibility="{Binding IsConfirmPinVisible, Converter={StaticResource InverseBoolToVisConverter}}" />
+                                <TextBox x:Name="ConfirmTextBox"
+                                         Text="{Binding ConfirmPinInput, UpdateSourceTrigger=PropertyChanged}"
+                                         FontSize="20"
+                                         FontWeight="Bold"
+                                         HorizontalContentAlignment="Center"
+                                         Style="{StaticResource ModernTextBox}"
+                                         Padding="38,10,38,10"
+                                         Visibility="{Binding IsConfirmPinVisible, Converter={StaticResource BoolToVisConverter}}" />
+                                <Button Command="{Binding ToggleConfirmPinVisibilityCommand}"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Center"
+                                        Margin="0,0,8,0"
+                                        Width="34" Height="34"
+                                        Style="{StaticResource ModernSecondaryButton}"
+                                        Padding="0"
+                                        ToolTip="{loc:Loc Lock_ShowPin}">
+                                    <TextBlock FontSize="14">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="👁️" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsConfirmPinVisible}" Value="True">
+                                                        <Setter Property="Text" Value="🙈" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Button>
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- Numeric Keypad Grid -->
+                        <Grid Margin="0,0,0,16">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="46" />
+                                <RowDefinition Height="46" />
+                                <RowDefinition Height="46" />
+                                <RowDefinition Height="46" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <Button Grid.Row="0" Grid.Column="0" Content="1" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="1" FontSize="16" />
+                            <Button Grid.Row="0" Grid.Column="1" Content="2" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="2" FontSize="16" />
+                            <Button Grid.Row="0" Grid.Column="2" Content="3" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="3" FontSize="16" />
+
+                            <Button Grid.Row="1" Grid.Column="0" Content="4" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="4" FontSize="16" />
+                            <Button Grid.Row="1" Grid.Column="1" Content="5" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="5" FontSize="16" />
+                            <Button Grid.Row="1" Grid.Column="2" Content="6" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="6" FontSize="16" />
+
+                            <Button Grid.Row="2" Grid.Column="0" Content="7" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="7" FontSize="16" />
+                            <Button Grid.Row="2" Grid.Column="1" Content="8" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="8" FontSize="16" />
+                            <Button Grid.Row="2" Grid.Column="2" Content="9" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="9" FontSize="16" />
+
+                            <Button Grid.Row="3" Grid.Column="0" Content="C" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding ClearCommand}" Foreground="{StaticResource DangerBrush}" FontSize="14" FontWeight="Bold" />
+                            <Button Grid.Row="3" Grid.Column="1" Content="0" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding AppendDigitCommand}" CommandParameter="0" FontSize="16" />
+                            <Button Grid.Row="3" Grid.Column="2" Content="⌫" Style="{StaticResource ModernSecondaryButton}" Margin="4" Command="{Binding BackspaceCommand}" FontSize="16" />
+                        </Grid>
+
+                        <!-- Action Submit Button -->
+                        <Button Command="{Binding SubmitCommand}" Style="{StaticResource ModernPrimaryButton}" Height="44">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="🔓  " FontSize="14" />
+                                <TextBlock FontSize="14" FontWeight="Bold">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Text" Value="{loc:Loc Lock_UnlockBtn}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsSetupMode}" Value="True">
+                                                    <Setter Property="Text" Value="{loc:Loc Lock_SetupBtn}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
+                        </Button>
+
+                        <!-- Forgot PIN Option (Only shown in unlock mode, not initial setup) -->
+                        <Button Command="{Binding SwitchToRecoveryModeCommand}"
+                                Style="{StaticResource ModernSecondaryButton}"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Height="30"
+                                Margin="0,8,0,0"
+                                Visibility="{Binding IsSetupMode, Converter={StaticResource InverseBoolToVisConverter}}">
+                            <TextBlock Text="🔑 Forgot Master PIN? Reset with Recovery Key" FontSize="11" Foreground="{StaticResource AccentPurpleBrush}" TextDecorations="Underline" />
+                        </Button>
                     </StackPanel>
-                </Button>
+                </StackPanel>
 
                 <!-- Security Footer -->
                 <TextBlock Text="{loc:Loc Lock_SecurityNotice}"

@@ -112,12 +112,52 @@ namespace AppBlocker.Core.Security
             return await db.Users.AnyAsync();
         }
 
-        public async Task<bool> SetMasterPinAsync(string newPin)
+        public static string GenerateRecoveryKey()
         {
-            if (string.IsNullOrWhiteSpace(newPin))
+            const string alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // Base32 without easily confused chars (no O, 0, I, 1)
+            Span<byte> randomBytes = stackalloc byte[12];
+            RandomNumberGenerator.Fill(randomBytes);
+            var sb = new StringBuilder("CB-", 15);
+            for (int i = 0; i < 12; i++)
+            {
+                if (i > 0 && i % 4 == 0) sb.Append('-');
+                sb.Append(alphabet[randomBytes[i] % alphabet.Length]);
+            }
+            return sb.ToString();
+        }
+
+        public static string HashRecoveryKey(string recoveryKey)
+        {
+            var clean = recoveryKey.Trim().ToUpperInvariant().Replace("-", "");
+            using var sha = SHA256.Create();
+            return Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(clean)));
+        }
+
+        public static bool VerifyRecoveryKey(string enteredKey, string storedHash)
+        {
+            if (string.IsNullOrWhiteSpace(enteredKey) || string.IsNullOrWhiteSpace(storedHash))
             {
                 return false;
             }
+            var hash = HashRecoveryKey(enteredKey);
+            return string.Equals(hash, storedHash, StringComparison.OrdinalIgnoreCase);
+        }
+
+        public async Task<bool> SetMasterPinAsync(string newPin)
+        {
+            var (success, _) = await SetMasterPinWithRecoveryKeyAsync(newPin);
+            return success;
+        }
+
+        public async Task<(bool Success, string RecoveryKey)> SetMasterPinWithRecoveryKeyAsync(string newPin)
+        {
+            if (string.IsNullOrWhiteSpace(newPin))
+            {
+                return (false, string.Empty);
+            }
+
+            var recoveryKey = GenerateRecoveryKey();
+            var recoveryKeyHash = HashRecoveryKey(recoveryKey);
 
             await using var db = OpenDbContext();
             var existingUser = await db.Users.FirstOrDefaultAsync();
@@ -129,6 +169,7 @@ namespace AppBlocker.Core.Security
                 db.Users.Add(new User
                 {
                     PinHash = hashed,
+                    RecoveryKeyHash = recoveryKeyHash,
                     CreatedAt = DateTime.UtcNow
                 });
 
@@ -136,23 +177,24 @@ namespace AppBlocker.Core.Security
                 {
                     Timestamp = DateTime.UtcNow,
                     EventType = "Master PIN Created",
-                    Description = "Initial Master PIN has been established."
+                    Description = "Initial Master PIN has been established with emergency recovery key."
                 });
             }
             else
             {
                 existingUser.PinHash = hashed;
+                existingUser.RecoveryKeyHash = recoveryKeyHash;
                 db.Logs.Add(new SystemLog
                 {
                     Timestamp = DateTime.UtcNow,
                     EventType = "Master PIN Overwrite",
-                    Description = "Master PIN has been reset."
+                    Description = "Master PIN and emergency recovery key have been regenerated."
                 });
             }
 
             ResetLockout();
             await db.SaveChangesAsync();
-            return true;
+            return (true, recoveryKey);
         }
 
         public async Task<bool> ValidateMasterPinAsync(string enteredPin)
@@ -258,6 +300,69 @@ namespace AppBlocker.Core.Security
 
             await db.SaveChangesAsync();
             return true;
+        }
+
+        public async Task<bool> ValidateRecoveryKeyAsync(string recoveryKey)
+        {
+            if (string.IsNullOrWhiteSpace(recoveryKey))
+            {
+                return false;
+            }
+
+            await using var db = OpenDbContext();
+            var user = await db.Users.FirstOrDefaultAsync();
+            if (user == null || string.IsNullOrWhiteSpace(user.RecoveryKeyHash))
+            {
+                return false;
+            }
+
+            return VerifyRecoveryKey(recoveryKey, user.RecoveryKeyHash);
+        }
+
+        public async Task<(bool Success, string NewRecoveryKey)> ResetPinWithRecoveryKeyAsync(string recoveryKey, string newPin)
+        {
+            if (string.IsNullOrWhiteSpace(recoveryKey) || string.IsNullOrWhiteSpace(newPin) || newPin.Length < 4)
+            {
+                return (false, string.Empty);
+            }
+
+            await using var db = OpenDbContext();
+            var user = await db.Users.FirstOrDefaultAsync();
+            if (user == null || string.IsNullOrWhiteSpace(user.RecoveryKeyHash))
+            {
+                return (false, string.Empty);
+            }
+
+            if (!VerifyRecoveryKey(recoveryKey, user.RecoveryKeyHash))
+            {
+                RecordFailedAttempt();
+                db.Logs.Add(new SystemLog
+                {
+                    Timestamp = DateTime.UtcNow,
+                    EventType = "Failed Recovery Key",
+                    Description = "An invalid Emergency Recovery Key was entered during PIN reset attempt."
+                });
+                await db.SaveChangesAsync();
+                return (false, string.Empty);
+            }
+
+            // Valid recovery key: generate fresh recovery key and apply new PIN
+            var freshRecoveryKey = GenerateRecoveryKey();
+            user.PinHash = HashPin(newPin);
+            user.RecoveryKeyHash = HashRecoveryKey(freshRecoveryKey);
+            user.LastLoginAt = DateTime.UtcNow;
+
+            ResetLockout();
+
+            db.Logs.Add(new SystemLog
+            {
+                Timestamp = DateTime.UtcNow,
+                EventType = "Master PIN Reset via Recovery Key",
+                Description = "Master PIN was successfully reset using the Emergency Recovery Key."
+            });
+
+            await db.SaveChangesAsync();
+            return (true, freshRecoveryKey);
         }
     }
 }

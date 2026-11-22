@@ -66,7 +66,7 @@ namespace AppBlocker.Core.Security
             sb.AppendLine(":: Must be run as Administrator");
             sb.AppendLine();
             sb.AppendLine($"echo Installing {serviceName}...");
-            sb.AppendLine($"sc.exe create \"{serviceName}\" binPath= \"{serviceExePath}\" start= auto DisplayName= \"AppBlocker Enforcement Engine\"");
+            sb.AppendLine($"sc.exe create \"{serviceName}\" binPath= \"{serviceExePath}\" start= delayed-auto DisplayName= \"AppBlocker Enforcement Engine\"");
             sb.AppendLine($"sc.exe description \"{serviceName}\" \"Enforces application and website blocking rules with anti-tamper recovery.\"");
             sb.AppendLine();
             sb.AppendLine("echo Configuring Watchdog and Crash Recovery actions...");

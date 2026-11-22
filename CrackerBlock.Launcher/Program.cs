@@ -83,7 +83,7 @@ namespace CrackerBlock.Launcher
         {
             try
             {
-                string cmdArgs = $"/c sc.exe query {ServiceName} >nul 2>&1 || sc.exe create {ServiceName} binPath= \"\"{serviceExe}\"\" start= auto DisplayName= \"CrackerBlock Enforcement Engine\" & sc.exe config {ServiceName} binPath= \"\"{serviceExe}\"\" start= auto & sc.exe failure {ServiceName} reset= 86400 actions= restart/5000/restart/5000/restart/5000 & sc.exe failureflag {ServiceName} 1 & if not exist \"%ProgramData%\\AppBlocker\" mkdir \"%ProgramData%\\AppBlocker\" & icacls \"%ProgramData%\\AppBlocker\" /grant \"*S-1-5-32-545:(OI)(CI)F\" /T /Q & sc.exe start {ServiceName}";
+                string cmdArgs = $"/c sc.exe query {ServiceName} >nul 2>&1 || sc.exe create {ServiceName} binPath= \"\"{serviceExe}\"\" start= delayed-auto DisplayName= \"CrackerBlock Enforcement Engine\" & sc.exe config {ServiceName} binPath= \"\"{serviceExe}\"\" start= delayed-auto & sc.exe failure {ServiceName} reset= 86400 actions= restart/5000/restart/5000/restart/5000 & sc.exe failureflag {ServiceName} 1 & if not exist \"%ProgramData%\\AppBlocker\" mkdir \"%ProgramData%\\AppBlocker\" & icacls \"%ProgramData%\\AppBlocker\" /grant \"*S-1-5-32-545:(OI)(CI)F\" /T /Q & sc.exe start {ServiceName}";
 
                 var psi = new ProcessStartInfo
                 {

@@ -125,20 +125,48 @@ namespace AppBlocker.UI.ViewModels
             _heartbeatTimer.Start();
         }
 
-        public async Task InitializeAsync()
+        public async Task InitializeAsync(bool allowAutoElevate = true)
         {
             await CheckServiceStatusAsync();
 
             // Seamless 1-Click Auto-Start:
-            // If background service is not running, prompt once to automatically install/start so end-users don't have to touch scripts
-            if (!IsServiceConnected && !ServiceInstallerHelper.IsServiceRunning())
+            // Only prompt to auto-install/start when opened interactively (never during silent --tray Windows startup)
+            if (allowAutoElevate && !IsServiceConnected && !ServiceInstallerHelper.IsServiceRunning())
             {
                 ServiceInstallerHelper.EnsureServiceStartedElevated();
                 await Task.Delay(1200);
                 await CheckServiceStatusAsync();
             }
 
+            // Fail-Safe Internet & Proxy Recovery:
+            // If the background service is still offline, verify that Windows WinINet proxy is not left pointing to a dead port 18888
+            if (!IsServiceConnected)
+            {
+                EnsureFailSafeProxyDisabled();
+            }
+
             await LockScreenVM.InitializeAsync();
+        }
+
+        private static void EnsureFailSafeProxyDisabled()
+        {
+            if (!OperatingSystem.IsWindows()) return;
+            try
+            {
+                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings", writable: true);
+                var enabled = key?.GetValue("ProxyEnable") as int? ?? 0;
+                var server = key?.GetValue("ProxyServer") as string ?? string.Empty;
+                if (server.Contains("18888", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (enabled == 1)
+                    {
+                        key?.SetValue("ProxyEnable", 0, Microsoft.Win32.RegistryValueKind.DWord);
+                    }
+                    try { key?.DeleteValue("ProxyServer", throwOnMissingValue: false); } catch { }
+                    Core.Enforcement.HttpsProxyFilteringEngine.NotifyWinINet();
+                }
+            }
+            catch { }
         }
 
         [RelayCommand]

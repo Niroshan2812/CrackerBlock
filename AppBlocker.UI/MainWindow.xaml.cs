@@ -46,17 +46,31 @@ namespace AppBlocker.UI
 
         private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
         {
+            // Check command line arguments for silent system tray startup BEFORE initialization
+            var args = Environment.GetCommandLineArgs();
+            bool startInTray = System.Linq.Enumerable.Any(args, a => 
+                a.Equals("--tray", StringComparison.OrdinalIgnoreCase) || 
+                a.Equals("--minimized", StringComparison.OrdinalIgnoreCase) ||
+                a.Equals("-tray", StringComparison.OrdinalIgnoreCase));
+
+            if (startInTray)
+            {
+                WindowState = WindowState.Minimized;
+                Hide();
+            }
+
             if (ViewModel != null)
             {
-                ViewModel.PropertyChanged += (s, args) =>
+                ViewModel.PropertyChanged += (s, args2) =>
                 {
-                    if (args.PropertyName == nameof(MainViewModel.IsBlockingPaused))
+                    if (args2.PropertyName == nameof(MainViewModel.IsBlockingPaused))
                     {
                         _trayService?.UpdateState(ViewModel.IsBlockingPaused);
                     }
                 };
 
-                await ViewModel.InitializeAsync();
+                // Never trigger hidden UAC auto-elevation during silent Windows startup (--tray)
+                await ViewModel.InitializeAsync(allowAutoElevate: !startInTray);
                 _trayService?.UpdateState(ViewModel.IsBlockingPaused);
             }
 
@@ -68,19 +82,6 @@ namespace AppBlocker.UI
             catch (Exception ex)
             {
                 Console.WriteLine($"Notification watcher start error: {ex.Message}");
-            }
-
-            // Check command line arguments for silent system tray startup
-            var args = Environment.GetCommandLineArgs();
-            bool startInTray = System.Linq.Enumerable.Any(args, a => 
-                a.Equals("--tray", StringComparison.OrdinalIgnoreCase) || 
-                a.Equals("--minimized", StringComparison.OrdinalIgnoreCase) ||
-                a.Equals("-tray", StringComparison.OrdinalIgnoreCase));
-
-            if (startInTray)
-            {
-                WindowState = WindowState.Minimized;
-                Hide();
             }
         }
 

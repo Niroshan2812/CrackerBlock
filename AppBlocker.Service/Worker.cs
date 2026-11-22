@@ -83,10 +83,31 @@ namespace AppBlocker.Service
 
         public override async Task StartAsync(CancellationToken cancellationToken)
         {
-            _logger.LogInformation("AppBlocker Background Service starting...");
+            _logger.LogInformation("AppBlocker Background Service starting (fast SCM handshake)...");
 
+            // Initialize IPC Server immediately so SCM reports SERVICE_RUNNING without stalling Windows boot
+            _ipcServer = new NamedPipeIpcServer(
+                IpcConstants.PipeName,
+                HandleIpcRequestAsync,
+                msg => _logger.LogInformation("[IPC] {Message}", msg));
+
+            _ipcServer.Start();
+            _logger.LogInformation("Named Pipe IPC Server active on: {PipeName}", IpcConstants.PipeName);
+
+            await base.StartAsync(cancellationToken);
+        }
+
+        private async Task InitializeEnforcementEnginesAsync(CancellationToken stoppingToken)
+        {
             // Load initial app blocking rules
-            await _appLockingEngine.LoadRulesAsync();
+            try
+            {
+                await _appLockingEngine.LoadRulesAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to load initial app blocking rules.");
+            }
 
             // Clear legacy hosts entries
             try
@@ -119,15 +140,6 @@ namespace AppBlocker.Service
                 _logger.LogWarning(ex, "Failed to apply initial browser hardening policies.");
             }
 
-            // Initialize IPC Server
-            _ipcServer = new NamedPipeIpcServer(
-                IpcConstants.PipeName,
-                HandleIpcRequestAsync,
-                msg => _logger.LogInformation("[IPC] {Message}", msg));
-
-            _ipcServer.Start();
-            _logger.LogInformation("Named Pipe IPC Server active on: {PipeName}", IpcConstants.PipeName);
-
             // Log service start to database
             try
             {
@@ -138,7 +150,7 @@ namespace AppBlocker.Service
                     EventType = "Service Started",
                     Description = "AppBlocker Background Worker Service started successfully."
                 });
-                db.SaveChanges();
+                await db.SaveChangesAsync(stoppingToken);
             }
             catch (Exception ex)
             {
@@ -155,12 +167,11 @@ namespace AppBlocker.Service
             {
                 _logger.LogWarning(ex, "Failed to launch companion watchdog during service startup.");
             }
-
-            await base.StartAsync(cancellationToken);
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
+            await InitializeEnforcementEnginesAsync(stoppingToken);
             _logger.LogInformation("AppBlocker Service Worker loop is running with 1.5s process polling.");
 
             while (!stoppingToken.IsCancellationRequested)
@@ -274,28 +285,18 @@ namespace AppBlocker.Service
         {
             _logger.LogInformation("AppBlocker Service stopping...");
 
-            // Milestone 4: Signal clean shutdown so watchdog does not attempt to revive
+            // 1. Signal clean shutdown immediately (non-blocking) so watchdog will not revive during cleanup
             try
             {
                 _logger.LogInformation("Signaling clean shutdown event to companion watchdog...");
                 WatchdogCoordinator.SignalCleanShutdown();
-                if (_watchdogProcess != null && !_watchdogProcess.HasExited)
-                {
-                    _watchdogProcess.WaitForExit(1500);
-                }
-                WatchdogCoordinator.TerminateAllWatchdogs();
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Error while stopping companion watchdog during clean shutdown.");
+                _logger.LogWarning(ex, "Error signaling clean shutdown event.");
             }
 
-            if (_ipcServer != null)
-            {
-                await _ipcServer.StopAsync();
-            }
-
-            // Stop HTTPS proxy engine and restore system proxy settings cleanly
+            // 2. Restore critical OS settings FIRST (before any slow waits) so proxy & browser policies are never left locked
             try
             {
                 _httpsProxyEngine.Stop();
@@ -306,17 +307,15 @@ namespace AppBlocker.Service
                 _logger.LogWarning(ex, "Failed to stop HTTPS proxy engine during shutdown.");
             }
 
-            // Restore hosts file cleanly when service stops
             try
             {
-                await _webFilteringEngine.ClearManagedEntriesAsync();
+                _browserHardeningService.RestoreDefaults();
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Failed to clear web filter entries during shutdown.");
+                _logger.LogWarning(ex, "Failed to restore browser default policies during shutdown.");
             }
 
-            // Restore Task Manager policy on service shutdown
             try
             {
                 _taskManagerLockdownService.RestoreDefaults();
@@ -326,14 +325,33 @@ namespace AppBlocker.Service
                 _logger.LogWarning(ex, "Failed to restore Task Manager policy during shutdown.");
             }
 
-            // Restore Browser default policies on service shutdown
+            // 3. Restore hosts file cleanly when service stops
             try
             {
-                _browserHardeningService.RestoreDefaults();
+                await _webFilteringEngine.ClearManagedEntriesAsync();
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Failed to restore browser default policies during shutdown.");
+                _logger.LogWarning(ex, "Failed to clear web filter entries during shutdown.");
+            }
+
+            // 4. Stop IPC server and ensure watchdog processes exit
+            if (_ipcServer != null)
+            {
+                await _ipcServer.StopAsync();
+            }
+
+            try
+            {
+                if (_watchdogProcess != null && !_watchdogProcess.HasExited)
+                {
+                    _watchdogProcess.WaitForExit(500);
+                }
+                WatchdogCoordinator.TerminateAllWatchdogs();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Error while terminating companion watchdog during clean shutdown.");
             }
 
             try

@@ -56,10 +56,120 @@ namespace AppBlocker.UI.ViewModels
         [ObservableProperty]
         private bool _isBusy;
 
+        [ObservableProperty]
+        private bool _isRecoveryMode;
+
+        [ObservableProperty]
+        private bool _isRecoveryKeyDisplayMode;
+
+        [ObservableProperty]
+        private string _generatedRecoveryKey = string.Empty;
+
+        [ObservableProperty]
+        private string _recoveryKeyInput = string.Empty;
+
+        [ObservableProperty]
+        private string _newPinAfterRecovery = string.Empty;
+
+        [ObservableProperty]
+        private string _confirmNewPinAfterRecovery = string.Empty;
+
+        [ObservableProperty]
+        private string _copyButtonText = "📋 Copy Key";
+
         public LockScreenViewModel(IPinSecurityService pinService, Action onAuthenticated)
         {
             _pinService = pinService;
             _onAuthenticated = onAuthenticated;
+        }
+
+        [RelayCommand]
+        public void SwitchToRecoveryMode()
+        {
+            IsRecoveryMode = true;
+            IsRecoveryKeyDisplayMode = false;
+            StatusMessage = string.Empty;
+            IsError = false;
+            RecoveryKeyInput = string.Empty;
+            NewPinAfterRecovery = string.Empty;
+            ConfirmNewPinAfterRecovery = string.Empty;
+        }
+
+        [RelayCommand]
+        public void CancelRecoveryMode()
+        {
+            IsRecoveryMode = false;
+            StatusMessage = string.Empty;
+            IsError = false;
+        }
+
+        [RelayCommand]
+        public void CopyRecoveryKey()
+        {
+            if (!string.IsNullOrWhiteSpace(GeneratedRecoveryKey))
+            {
+                try
+                {
+                    System.Windows.Clipboard.SetText(GeneratedRecoveryKey);
+                    CopyButtonText = "✅ Copied to Clipboard!";
+                }
+                catch { }
+            }
+        }
+
+        [RelayCommand]
+        public void DismissRecoveryKeyDisplay()
+        {
+            IsRecoveryKeyDisplayMode = false;
+            _onAuthenticated();
+        }
+
+        [RelayCommand]
+        public async Task SubmitRecoveryAsync()
+        {
+            if (string.IsNullOrWhiteSpace(RecoveryKeyInput))
+            {
+                SetStatus("Please enter your Emergency Recovery Key.", true);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(NewPinAfterRecovery) || NewPinAfterRecovery.Length < 4)
+            {
+                SetStatus("New PIN must be at least 4 digits.", true);
+                return;
+            }
+
+            if (NewPinAfterRecovery != ConfirmNewPinAfterRecovery)
+            {
+                SetStatus("New PINs do not match. Please re-enter.", true);
+                return;
+            }
+
+            IsBusy = true;
+            try
+            {
+                var (success, freshKey) = await _pinService.ResetPinWithRecoveryKeyAsync(RecoveryKeyInput, NewPinAfterRecovery);
+                if (success)
+                {
+                    IsRecoveryMode = false;
+                    GeneratedRecoveryKey = freshKey;
+                    CopyButtonText = "📋 Copy Key";
+                    IsRecoveryKeyDisplayMode = true;
+                    SetStatus("Master PIN successfully reset! Please save your new Recovery Key.", false);
+                }
+                else
+                {
+                    SetStatus("Invalid Emergency Recovery Key. Please check the key.", true);
+                }
+            }
+            catch (Exception ex)
+            {
+                SetStatus($"Recovery error: {ex.Message}", true);
+            }
+            finally
+            {
+                IsBusy = false;
+            }
         }
 
         public async Task InitializeAsync()
@@ -141,12 +251,13 @@ namespace AppBlocker.UI.ViewModels
                         return;
                     }
 
-                    var created = await _pinService.SetMasterPinAsync(PinInput);
+                    var (created, recoveryKey) = await _pinService.SetMasterPinWithRecoveryKeyAsync(PinInput);
                     if (created)
                     {
-                        SetStatus("Master PIN established! Unlocking...", false);
-                        await Task.Delay(400);
-                        _onAuthenticated();
+                        GeneratedRecoveryKey = recoveryKey;
+                        CopyButtonText = "📋 Copy Key";
+                        IsRecoveryKeyDisplayMode = true;
+                        SetStatus("Master PIN established! Please save your Emergency Recovery Key.", false);
                     }
                     else
                     {

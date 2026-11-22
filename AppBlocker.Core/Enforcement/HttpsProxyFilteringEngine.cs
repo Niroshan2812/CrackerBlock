@@ -127,11 +127,16 @@ namespace AppBlocker.Core.Enforcement
 
                 _proxyServer.Start();
 
-                // Set as Windows system HTTP & HTTPS proxy
-                _proxyServer.SetAsSystemHttpProxy(_explicitEndPoint);
-                _proxyServer.SetAsSystemHttpsProxy(_explicitEndPoint);
+                // Set as Windows system HTTP & HTTPS proxy only in interactive user sessions.
+                // When running as NT AUTHORITY\SYSTEM, calling SetAsSystemHttpProxy modifies HKU\.DEFAULT (S-1-5-18),
+                // which routes Windows boot/system services through the local proxy and can cause startup hangs.
+                if (!IsRunningAsLocalSystem())
+                {
+                    _proxyServer.SetAsSystemHttpProxy(_explicitEndPoint);
+                    _proxyServer.SetAsSystemHttpsProxy(_explicitEndPoint);
+                }
 
-                // Configure Windows registry proxy for all user profiles & HKLM (essential when running as a SYSTEM service)
+                // Configure Windows registry proxy for interactive user profiles & HKLM
                 ConfigureWindowsProxy(enable: true, $"127.0.0.1:{_proxyPort}");
 
                 _isRunning = true;
@@ -177,35 +182,82 @@ namespace AppBlocker.Core.Enforcement
             catch { }
         }
 
-        public static void ConfigureWindowsProxy(bool enable, string proxyServer = "127.0.0.1:18888")
+        private static bool IsRunningAsLocalSystem()
         {
+            if (!OperatingSystem.IsWindows()) return false;
             try
             {
-                using var hkcu = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings", writable: true);
-                if (hkcu != null)
+                using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+                return identity.IsSystem;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void ApplyProxyStateToKey(RegistryKey key, bool enable, string proxyServer)
+        {
+            key.SetValue("ProxyEnable", enable ? 1 : 0, RegistryValueKind.DWord);
+            if (enable)
+            {
+                key.SetValue("ProxyServer", proxyServer, RegistryValueKind.String);
+            }
+            else
+            {
+                var currentServer = key.GetValue("ProxyServer") as string;
+                if (!string.IsNullOrEmpty(currentServer) && currentServer.Contains("18888", StringComparison.OrdinalIgnoreCase))
                 {
-                    hkcu.SetValue("ProxyEnable", enable ? 1 : 0, RegistryValueKind.DWord);
-                    if (enable)
-                    {
-                        hkcu.SetValue("ProxyServer", proxyServer, RegistryValueKind.String);
-                    }
+                    try { key.DeleteValue("ProxyServer", throwOnMissingValue: false); } catch { }
                 }
             }
-            catch { }
+        }
+
+        public static void ConfigureWindowsProxy(bool enable, string proxyServer = "127.0.0.1:18888")
+        {
+            bool isSystem = IsRunningAsLocalSystem();
+
+            // When enabling as LocalSystem, skip HKCU (which maps to HKU\.DEFAULT / S-1-5-18) so Windows boot/system services stay unproxied.
+            // When disabling, always clean HKCU as well as .DEFAULT / S-1-5-18 to guarantee full cleanup.
+            if (!enable || !isSystem)
+            {
+                try
+                {
+                    using var hkcu = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings", writable: true);
+                    if (hkcu != null)
+                    {
+                        ApplyProxyStateToKey(hkcu, enable, proxyServer);
+                    }
+                }
+                catch { }
+            }
 
             try
             {
                 using var hklm = Registry.LocalMachine.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings", writable: true);
                 if (hklm != null)
                 {
-                    hklm.SetValue("ProxyEnable", enable ? 1 : 0, RegistryValueKind.DWord);
-                    if (enable)
-                    {
-                        hklm.SetValue("ProxyServer", proxyServer, RegistryValueKind.String);
-                    }
+                    ApplyProxyStateToKey(hklm, enable, proxyServer);
                 }
             }
             catch { }
+
+            if (!enable)
+            {
+                // Explicitly clean LocalSystem / .DEFAULT hives so OS boot services never hang on a dead loopback proxy
+                foreach (var sysHive in new[] { ".DEFAULT", "S-1-5-18" })
+                {
+                    try
+                    {
+                        using var sysKey = Registry.Users.OpenSubKey($@"{sysHive}\Software\Microsoft\Windows\CurrentVersion\Internet Settings", writable: true);
+                        if (sysKey != null)
+                        {
+                            ApplyProxyStateToKey(sysKey, enable: false, proxyServer);
+                        }
+                    }
+                    catch { }
+                }
+            }
 
             try
             {
@@ -220,11 +272,7 @@ namespace AppBlocker.Core.Enforcement
                             using var userKey = users.OpenSubKey($@"{subKeyName}\Software\Microsoft\Windows\CurrentVersion\Internet Settings", writable: true);
                             if (userKey != null)
                             {
-                                userKey.SetValue("ProxyEnable", enable ? 1 : 0, RegistryValueKind.DWord);
-                                if (enable)
-                                {
-                                    userKey.SetValue("ProxyServer", proxyServer, RegistryValueKind.String);
-                                }
+                                ApplyProxyStateToKey(userKey, enable, proxyServer);
                             }
                         }
                         catch { }

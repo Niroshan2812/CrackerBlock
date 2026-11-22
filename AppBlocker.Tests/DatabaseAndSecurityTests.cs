@@ -148,5 +148,73 @@ namespace AppBlocker.Tests
             Assert.False(_pinService.IsLockedOut(out _));
             Assert.True(await _pinService.ValidateMasterPinAsync("4321"));
         }
+
+        [Fact]
+        public async Task PinSecurityService_GeneratesAndValidatesEmergencyRecoveryKey()
+        {
+            var key = PinSecurityService.GenerateRecoveryKey();
+            Assert.StartsWith("CB-", key);
+            Assert.Equal(17, key.Length);
+            Assert.Equal('-', key[2]);
+            Assert.Equal('-', key[7]);
+            Assert.Equal('-', key[12]);
+
+            // Case and hyphen insensitivity test for hashing
+            var hashUpper = PinSecurityService.HashRecoveryKey(key);
+            var hashLower = PinSecurityService.HashRecoveryKey(key.ToLowerInvariant());
+            var hashNoHyphens = PinSecurityService.HashRecoveryKey(key.Replace("-", "").ToLowerInvariant());
+            Assert.Equal(hashUpper, hashLower);
+            Assert.Equal(hashUpper, hashNoHyphens);
+
+            // Set PIN with recovery key
+            var (success, generatedKey) = await _pinService.SetMasterPinWithRecoveryKeyAsync("1122");
+            Assert.True(success);
+            Assert.False(string.IsNullOrWhiteSpace(generatedKey));
+
+            // Validate recovery key
+            var isValid = await _pinService.ValidateRecoveryKeyAsync(generatedKey);
+            Assert.True(isValid);
+
+            var isInvalid = await _pinService.ValidateRecoveryKeyAsync("CB-0000-0000-0000");
+            Assert.False(isInvalid);
+
+            var isBlank = await _pinService.ValidateRecoveryKeyAsync("");
+            Assert.False(isBlank);
+        }
+
+        [Fact]
+        public async Task PinSecurityService_ResetsMasterPinUsingRecoveryKey_AndIssuesNewKey()
+        {
+            // Initial setup
+            var (setSuccess, initialKey) = await _pinService.SetMasterPinWithRecoveryKeyAsync("1234");
+            Assert.True(setSuccess);
+
+            // Attempt reset with invalid key
+            var (failedReset, emptyKey) = await _pinService.ResetPinWithRecoveryKeyAsync("CB-WRONG-KEY0-TEST", "5678");
+            Assert.False(failedReset);
+            Assert.Empty(emptyKey);
+
+            // Reset with valid key and short/invalid PIN (< 4 digits)
+            var (shortPinReset, _) = await _pinService.ResetPinWithRecoveryKeyAsync(initialKey, "12");
+            Assert.False(shortPinReset);
+
+            // Reset with valid key and valid new PIN
+            var (resetSuccess, newKey) = await _pinService.ResetPinWithRecoveryKeyAsync(initialKey, "5678");
+            Assert.True(resetSuccess);
+            Assert.False(string.IsNullOrWhiteSpace(newKey));
+            Assert.NotEqual(initialKey, newKey);
+
+            // Old PIN must fail
+            Assert.False(await _pinService.ValidateMasterPinAsync("1234"));
+
+            // New PIN must succeed
+            Assert.True(await _pinService.ValidateMasterPinAsync("5678"));
+
+            // Old recovery key must no longer be valid
+            Assert.False(await _pinService.ValidateRecoveryKeyAsync(initialKey));
+
+            // New recovery key must be valid
+            Assert.True(await _pinService.ValidateRecoveryKeyAsync(newKey));
+        }
     }
 }
