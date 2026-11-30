@@ -38,6 +38,7 @@ namespace AppBlocker.Core.IPC
             public const string RepairDiagnostics = "RepairDiagnostics";
             public const string AuthenticateSession = "AuthenticateSession";
             public const string RevokeSession = "RevokeSession";
+            public const string AuthorizeShutdown = "AuthorizeShutdown";
         }
     }
 }

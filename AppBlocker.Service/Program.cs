@@ -4,6 +4,7 @@ using AppBlocker.Core.Security;
 using AppBlocker.Service;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Logging;
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -13,6 +14,13 @@ builder.Services.AddWindowsService(options =>
 {
     options.ServiceName = "AppBlockerService";
 });
+
+// Register custom lifetime so genuine Windows OS shutdown (OnShutdown) signals CleanShutdown,
+// whereas unauthorized services.msc Stop (OnStop) does not disarm the Watchdog
+if (OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService())
+{
+    builder.Services.AddSingleton<IHostLifetime, CrackerBlockServiceLifetime>();
+}
 
 // Configure services
 builder.Services.AddSingleton<IPinSecurityService, PinSecurityService>();

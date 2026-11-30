@@ -25,6 +25,7 @@ namespace AppBlocker.Core.Enforcement
 
         public bool IsPaused { get; set; } = false;
         public bool IsFocusModeActive { get; set; } = false;
+        public bool IsStrictNuclearMode { get; set; } = false;
         public SafeChildModeService? SafeChildMode { get; set; }
         public event Action<string, int, string>? ProcessTerminated;
 
@@ -176,6 +177,25 @@ namespace AppBlocker.Core.Enforcement
                         (!string.IsNullOrWhiteSpace(originalFileName) && IsTemporarilyUnlocked(originalFileName)))
                     {
                         continue;
+                    }
+
+                    // 2a. During Strict Nuclear Mode, restrict mmc.exe (services.msc) to prevent service tampering
+                    if (IsFocusModeActive && IsStrictNuclearMode &&
+                        (string.Equals(procName, "mmc", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(originalFileName, "mmc", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        var pid = process.Id;
+                        try
+                        {
+                            process.Kill();
+                            process.WaitForExit(1000);
+                            terminatedCount++;
+                            _logger?.Invoke($"[NUCLEAR MODE] Terminated system snap-in '{procName}' (PID: {pid}) during Strict Nuclear Mode.");
+                            ProcessTerminated?.Invoke(procName, pid, "Strict Nuclear Mode");
+                            await LogTerminationAsync(procName, pid, "Strict Nuclear Mode");
+                            continue;
+                        }
+                        catch { }
                     }
 
                     // 2b. Check Safe Child Shield restriction (e.g. addictive games like Roblox, Steam, Valorant, Minecraft)

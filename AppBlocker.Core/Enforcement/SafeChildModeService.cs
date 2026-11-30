@@ -106,7 +106,8 @@ namespace AppBlocker.Core.Enforcement
             "psiphon3", "psiphon-tunnel-core",
             "lantern",
             "shadowsocks", "shadowsocksr",
-            "v2ray", "xray", "clash", "clash-verge", "nekoray"
+            "v2ray", "xray", "clash", "clash-verge", "nekoray",
+            "mmc"
         };
 
         // Curated Web Proxy and Unblocker domains

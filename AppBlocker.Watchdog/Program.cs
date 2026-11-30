@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using AppBlocker.Core.Data;
+using AppBlocker.Core.IPC;
 using AppBlocker.Core.Models;
 using AppBlocker.Core.Security;
 
@@ -57,6 +58,21 @@ namespace AppBlocker.Watchdog
 
                     if (isValid)
                     {
+                        // Notify LocalSystem service over IPC to unlock the hardened Service DACL and signal clean shutdown
+                        try
+                        {
+                            var ipcClient = new NamedPipeIpcClient();
+                            var resp = ipcClient.SendCommandAsync(
+                                IpcConstants.Commands.AuthorizeShutdown,
+                                new AuthenticateSessionDto { Pin = secret },
+                                timeoutMs: 2500).GetAwaiter().GetResult();
+                            LogMessage($"AuthorizeShutdown IPC response: Success={resp.Success}, Message={resp.Message}");
+                        }
+                        catch (Exception ipcEx)
+                        {
+                            LogMessage($"AuthorizeShutdown IPC fallback note: {ipcEx.Message}");
+                        }
+
                         WatchdogCoordinator.SignalCleanShutdown();
                         LogMessage("Clean shutdown authorized via Master PIN / Recovery Key.");
                         return 0;
@@ -196,7 +212,7 @@ namespace AppBlocker.Watchdog
                     }
                 }
 
-                Thread.Sleep(500);
+                Thread.Sleep(250);
             }
 
             return 0;

@@ -33,6 +33,9 @@ namespace AppBlocker.Service
         private readonly AppBlocker.Core.Diagnostics.SystemDiagnosticsService _diagnosticsService;
         private readonly IPinSecurityService _pinSecurityService;
         private readonly ConcurrentDictionary<string, DateTime> _activeSessions = new();
+        private static readonly TimeSpan SessionSlidingTimeout = TimeSpan.FromMinutes(30);
+        private volatile bool _uiWasRunningDuringSession = false;
+        private DateTime _lastDaclEnforceCheck = DateTime.MinValue;
         private static readonly HashSet<string> UnauthenticatedAllowedCommands = new(StringComparer.OrdinalIgnoreCase)
         {
             IpcConstants.Commands.Ping,
@@ -46,10 +49,10 @@ namespace AppBlocker.Service
             IpcConstants.Commands.RunDiagnostics,
             IpcConstants.Commands.AuthenticateSession,
             IpcConstants.Commands.RevokeSession,
+            IpcConstants.Commands.AuthorizeShutdown,
             IpcConstants.Commands.ResumeBlocking
         };
         private Process? _watchdogProcess;
-        private DateTime _lastWatchdogCheck = DateTime.MinValue;
         private NamedPipeIpcServer? _ipcServer;
         private readonly DateTime _serviceStartTime = DateTime.UtcNow;
         private volatile bool _isBlockingPaused = false;
@@ -100,6 +103,7 @@ namespace AppBlocker.Service
         {
             var active = _focusSessionService.IsActive;
             _appLockingEngine.IsFocusModeActive = active;
+            _appLockingEngine.IsStrictNuclearMode = _focusSessionService.IsStrictNuclearMode;
             _httpsProxyEngine.IsFocusModeActive = active;
         }
 
@@ -189,16 +193,126 @@ namespace AppBlocker.Service
             {
                 _logger.LogWarning(ex, "Failed to launch companion watchdog during service startup.");
             }
+
+            // Anti-Tamper Service DACL Hardening (only when running as LocalSystem and a Master PIN is configured)
+            await EnforceServiceDaclIfPinConfiguredAsync();
+        }
+
+        private async Task EnforceServiceDaclIfPinConfiguredAsync()
+        {
+            if (WatchdogCoordinator.IsCleanShutdownSignaled()) return;
+
+            try
+            {
+                if (await _pinSecurityService.HasMasterPinAsync())
+                {
+                    ServiceDaclHardeningService.ApplyHardenedDacl(
+                        ServiceDaclHardeningService.DefaultServiceName,
+                        msg => _logger.LogInformation("{Message}", msg));
+                }
+            }
+            catch { }
+        }
+
+        private async Task RunWatchdogGuardLoopAsync(CancellationToken stoppingToken)
+        {
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                try
+                {
+                    await Task.Delay(300, stoppingToken);
+
+                    if (stoppingToken.IsCancellationRequested || WatchdogCoordinator.IsCleanShutdownSignaled())
+                    {
+                        break;
+                    }
+
+                    bool watchdogAlive = false;
+                    if (_watchdogProcess != null)
+                    {
+                        try
+                        {
+                            watchdogAlive = !_watchdogProcess.HasExited;
+                        }
+                        catch
+                        {
+                            watchdogAlive = false;
+                        }
+                    }
+                    else
+                    {
+                        watchdogAlive = WatchdogCoordinator.IsWatchdogProcessRunning();
+                    }
+
+                    if (!watchdogAlive)
+                    {
+                        _logger.LogWarning("Companion Watchdog process was terminated! Reviving Watchdog immediately...");
+                        try
+                        {
+                            _watchdogProcess = _watchdogCoordinator.LaunchWatchdog(Environment.ProcessId);
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogWarning(ex, "Failed to revive companion watchdog.");
+                        }
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch { }
+            }
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             await InitializeEnforcementEnginesAsync(stoppingToken);
-            _logger.LogInformation("AppBlocker Service Worker loop is running with 1.5s process polling.");
+            _logger.LogInformation("AppBlocker Service Worker loop is running with 1.5s process polling and 300ms Watchdog guard.");
+
+            // Launch decoupled 300ms Watchdog guard loop to minimize dual-process kill race window
+            _ = RunWatchdogGuardLoopAsync(stoppingToken);
 
             while (!stoppingToken.IsCancellationRequested)
             {
                 SyncFocusState();
+
+                // Audit unexpected AppBlocker.UI termination and revoke active IPC sessions
+                if (!_activeSessions.IsEmpty)
+                {
+                    bool uiRunning = false;
+                    try { uiRunning = Process.GetProcessesByName("AppBlocker.UI").Length > 0; } catch { }
+
+                    if (uiRunning)
+                    {
+                        _uiWasRunningDuringSession = true;
+                    }
+                    else if (_uiWasRunningDuringSession)
+                    {
+                        _uiWasRunningDuringSession = false;
+                        _activeSessions.Clear();
+                        _logger.LogWarning("AppBlocker.UI terminated while an authenticated IPC session was active. Revoked active sessions.");
+                        try
+                        {
+                            await using var uiAuditDb = AppBlockerDbContext.CreateContext();
+                            uiAuditDb.Logs.Add(new SystemLog
+                            {
+                                Timestamp = DateTime.UtcNow,
+                                EventType = "UI Terminated Unexpectedly",
+                                Description = "AppBlocker Dashboard UI was closed/ended while unlocked. Active IPC session tokens were automatically revoked."
+                            });
+                            await uiAuditDb.SaveChangesAsync(stoppingToken);
+                        }
+                        catch { }
+                    }
+                }
+
+                // Periodic Service DACL self-healing (every 15 seconds)
+                if (DateTime.UtcNow - _lastDaclEnforceCheck >= TimeSpan.FromSeconds(15))
+                {
+                    _lastDaclEnforceCheck = DateTime.UtcNow;
+                    await EnforceServiceDaclIfPinConfiguredAsync();
+                }
 
                 // Check if timed pause expired
                 if (_isBlockingPaused && _pauseUntil.HasValue && DateTime.UtcNow >= _pauseUntil.Value)
@@ -264,61 +378,58 @@ namespace AppBlocker.Service
                     }
                 }
 
-                // Milestone 4: Mutual Watchdog Health Check every 1 second
-                if (!stoppingToken.IsCancellationRequested && DateTime.UtcNow - _lastWatchdogCheck >= TimeSpan.FromSeconds(1))
-                {
-                    _lastWatchdogCheck = DateTime.UtcNow;
-                    bool watchdogAlive = false;
-                    if (_watchdogProcess != null)
-                    {
-                        try
-                        {
-                            watchdogAlive = !_watchdogProcess.HasExited;
-                        }
-                        catch
-                        {
-                            watchdogAlive = false;
-                        }
-                    }
-                    else
-                    {
-                        watchdogAlive = WatchdogCoordinator.IsWatchdogProcessRunning();
-                    }
-
-                    if (!watchdogAlive)
-                    {
-                        _logger.LogWarning("Companion Watchdog process was terminated! Reviving Watchdog immediately...");
-                        try
-                        {
-                            _watchdogProcess = _watchdogCoordinator.LaunchWatchdog(Environment.ProcessId);
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogWarning(ex, "Failed to revive companion watchdog.");
-                        }
-                    }
-                }
-
                 await Task.Delay(1500, stoppingToken);
             }
         }
 
         public override async Task StopAsync(CancellationToken cancellationToken)
         {
-            _logger.LogInformation("AppBlocker Service stopping...");
-
-            // 1. Signal clean shutdown immediately (non-blocking) so watchdog will not revive during cleanup
-            try
+            // Check whether this stop was authorized (via PIN-verified AuthorizeShutdown IPC or genuine OS OnShutdown).
+            // NEVER unconditionally signal CleanShutdown here, otherwise services.msc -> Stop disarms the Watchdog!
+            bool isAuthorizedShutdown = WatchdogCoordinator.IsCleanShutdownSignaled();
+            if (!isAuthorizedShutdown)
             {
-                _logger.LogInformation("Signaling clean shutdown event to companion watchdog...");
-                WatchdogCoordinator.SignalCleanShutdown();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Error signaling clean shutdown event.");
+                bool hasPin = false;
+                try { hasPin = await _pinSecurityService.HasMasterPinAsync(); } catch { }
+
+                if (!hasPin)
+                {
+                    // No Master PIN configured yet: allow clean stop
+                    WatchdogCoordinator.SignalCleanShutdown();
+                    isAuthorizedShutdown = true;
+                }
             }
 
-            // 2. Restore critical OS settings FIRST (before any slow waits) so proxy & browser policies are never left locked
+            if (!isAuthorizedShutdown)
+            {
+                _logger.LogWarning("Tamper Detected: Unauthorized SCM service stop attempt without Master PIN authorization! Leaving Watchdog armed for immediate revival.");
+
+                try
+                {
+                    await using var db = AppBlockerDbContext.CreateContext();
+                    db.Logs.Add(new SystemLog
+                    {
+                        Timestamp = DateTime.UtcNow,
+                        EventType = "Tamper Detected",
+                        Description = "Unauthorized attempt to stop CrackerBlock Service via SCM / services.msc without Master PIN authorization. Watchdog will revive service."
+                    });
+                    await db.SaveChangesAsync(CancellationToken.None);
+                }
+                catch { }
+
+                if (_ipcServer != null)
+                {
+                    await _ipcServer.StopAsync();
+                }
+
+                // Do NOT disarm Watchdog and do NOT disable proxy/browser policies; Watchdog revives service within 250ms
+                await base.StopAsync(cancellationToken);
+                return;
+            }
+
+            _logger.LogInformation("AppBlocker Service stopping (authorized clean shutdown)...");
+
+            // 1. Restore critical OS settings FIRST (before any slow waits) so proxy & browser policies are never left locked
             try
             {
                 _httpsProxyEngine.Stop();
@@ -347,7 +458,7 @@ namespace AppBlocker.Service
                 _logger.LogWarning(ex, "Failed to restore Task Manager policy during shutdown.");
             }
 
-            // 3. Restore hosts file cleanly when service stops
+            // 2. Restore hosts file cleanly when service stops
             try
             {
                 await _webFilteringEngine.ClearManagedEntriesAsync();
@@ -357,7 +468,7 @@ namespace AppBlocker.Service
                 _logger.LogWarning(ex, "Failed to clear web filter entries during shutdown.");
             }
 
-            // 4. Stop IPC server and ensure watchdog processes exit
+            // 3. Stop IPC server and ensure watchdog processes exit
             if (_ipcServer != null)
             {
                 await _ipcServer.StopAsync();
@@ -399,6 +510,8 @@ namespace AppBlocker.Service
             {
                 if (DateTime.UtcNow < expiresAt)
                 {
+                    // Sliding 30-minute session renewal on active usage
+                    _activeSessions[token] = DateTime.UtcNow.Add(SessionSlidingTimeout);
                     return true;
                 }
                 _activeSessions.TryRemove(token, out _);
@@ -471,8 +584,9 @@ namespace AppBlocker.Service
 
                     var tokenBytes = RandomNumberGenerator.GetBytes(32);
                     var token = Convert.ToHexString(tokenBytes);
-                    var expires = DateTime.UtcNow.AddHours(12);
+                    var expires = DateTime.UtcNow.Add(SessionSlidingTimeout);
                     _activeSessions[token] = expires;
+                    try { _uiWasRunningDuringSession = Process.GetProcessesByName("AppBlocker.UI").Length > 0; } catch { }
 
                     return IpcResponse.Ok(request.Id, "IPC session authenticated.", new AuthSessionResponseDto
                     {
@@ -487,7 +601,57 @@ namespace AppBlocker.Service
                     {
                         _activeSessions.TryRemove(request.SessionToken, out _);
                     }
+                    if (_activeSessions.IsEmpty)
+                    {
+                        _uiWasRunningDuringSession = false;
+                    }
                     return IpcResponse.Ok(request.Id, "IPC session revoked.");
+                }
+
+                case IpcConstants.Commands.AuthorizeShutdown:
+                {
+                    var authDto = request.GetPayload<AuthenticateSessionDto>();
+                    bool hasPin = false;
+                    try { hasPin = await _pinSecurityService.HasMasterPinAsync(); } catch { }
+
+                    if (hasPin)
+                    {
+                        if (authDto == null || string.IsNullOrWhiteSpace(authDto.Pin))
+                        {
+                            return IpcResponse.Error(request.Id, "Master PIN or Recovery Key is required to authorize shutdown.");
+                        }
+
+                        bool isAuthorized = await _pinSecurityService.ValidateMasterPinAsync(authDto.Pin)
+                                         || await _pinSecurityService.ValidateRecoveryKeyAsync(authDto.Pin);
+
+                        if (!isAuthorized)
+                        {
+                            return IpcResponse.Error(request.Id, "Authorization denied: Invalid Master PIN or Recovery Key.");
+                        }
+                    }
+
+                    // 1. Restore default Administrator Service DACL as LocalSystem so sc.exe stop / delete succeeds
+                    ServiceDaclHardeningService.RestoreDefaultDacl(
+                        ServiceDaclHardeningService.DefaultServiceName,
+                        msg => _logger.LogInformation("{Message}", msg));
+
+                    // 2. Signal CleanShutdown so Watchdog stands down and StopAsync runs full clean restore
+                    WatchdogCoordinator.SignalCleanShutdown();
+
+                    try
+                    {
+                        await using var db = AppBlockerDbContext.CreateContext();
+                        db.Logs.Add(new SystemLog
+                        {
+                            Timestamp = DateTime.UtcNow,
+                            EventType = "Authorized Shutdown",
+                            Description = "Service DACL unlocked and clean shutdown authorized via Master PIN / Recovery Key."
+                        });
+                        await db.SaveChangesAsync();
+                    }
+                    catch { }
+
+                    return IpcResponse.Ok(request.Id, "Service unlocked and clean shutdown authorized.");
                 }
 
                 case IpcConstants.Commands.Ping:

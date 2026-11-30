@@ -74,5 +74,50 @@ namespace AppBlocker.Tests
             Assert.Contains("SafeBoot\\Minimal\\AppBlockerService", uninstallScript);
             Assert.Contains("SafeBoot\\Network\\AppBlockerService", uninstallScript);
         }
+
+        [Fact]
+        public void ServiceDaclHardeningService_HardenedSddl_DeniesAdminStopDisableDelete_WhileDefaultRestoresIt()
+        {
+            var hardened = ServiceDaclHardeningService.HardenedServiceSddl;
+            // LocalSystem (SY) retains full control (including WP=Stop, DC=ChangeConfig, SD=Delete, WD=WriteDAC)
+            Assert.Contains("(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)", hardened);
+
+            // Builtin Administrators (BA) can query/start (RP) ONLY — NO WP (Stop), NO DC (Disable), NO SD (Delete), NO WD (WriteDAC)
+            var baSegmentStart = hardened.IndexOf("(A;;", hardened.IndexOf(";;;SY)", StringComparison.Ordinal), StringComparison.Ordinal);
+            var baSegmentEnd = hardened.IndexOf(";;;BA)", baSegmentStart, StringComparison.Ordinal);
+            Assert.True(baSegmentStart >= 0 && baSegmentEnd > baSegmentStart);
+            var baRights = hardened.Substring(baSegmentStart, baSegmentEnd - baSegmentStart);
+            Assert.DoesNotContain("WP", baRights);
+            Assert.DoesNotContain("DC", baRights);
+            Assert.DoesNotContain("SD", baRights);
+            Assert.DoesNotContain("WD", baRights);
+            Assert.Contains("RP", baRights);
+
+            // Default SDDL restores full control to Builtin Administrators (BA) for PIN-authorized uninstall
+            Assert.Contains("(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)", ServiceDaclHardeningService.DefaultServiceSddl);
+        }
+
+        [Fact]
+        public void SafeChildMode_RestrictsMmcServicesSnapIn_OnlyWhenActiveWithBypassBlock()
+        {
+            var tempFile = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"safechild_mmc_{Guid.NewGuid():N}.json");
+            try
+            {
+                var svc = new AppBlocker.Core.Enforcement.SafeChildModeService(tempFile);
+                svc.IsEnabled = false;
+                Assert.False(svc.IsProcessRestricted("mmc", out _));
+
+                svc.IsEnabled = true;
+                svc.BlockVpnAndBypass = true;
+                Assert.True(svc.IsProcessRestricted("mmc", out _));
+
+                svc.BlockVpnAndBypass = false;
+                Assert.False(svc.IsProcessRestricted("mmc", out _));
+            }
+            finally
+            {
+                try { if (System.IO.File.Exists(tempFile)) System.IO.File.Delete(tempFile); } catch { }
+            }
+        }
     }
 }
