@@ -95,7 +95,7 @@ namespace AppBlocker.UI.ViewModels
             _ipcClient = new IpcClientService();
             _pinService = new PinSecurityService();
 
-            LockScreenVM = new LockScreenViewModel(_pinService, OnAuthenticated);
+            LockScreenVM = new LockScreenViewModel(_pinService, OnAuthenticated, OnAuthenticatedWithPin);
             AppsVM = new AppsViewModel(_ipcClient);
             WebsitesVM = new WebsitesViewModel(_ipcClient);
             SchedulesVM = new SchedulesViewModel(_ipcClient);
@@ -177,6 +177,18 @@ namespace AppBlocker.UI.ViewModels
             await CheckServiceStatusAsync();
         }
 
+        private async void OnAuthenticatedWithPin(string verifiedPin)
+        {
+            if (!string.IsNullOrWhiteSpace(verifiedPin))
+            {
+                try
+                {
+                    await _ipcClient.AuthenticateSessionAsync(verifiedPin);
+                }
+                catch { }
+            }
+        }
+
         private async void OnAuthenticated()
         {
             try
@@ -234,6 +246,7 @@ namespace AppBlocker.UI.ViewModels
         public void Lock()
         {
             IsAuthenticated = false;
+            _ = _ipcClient.RevokeSessionAsync();
             _ = LockScreenVM.InitializeAsync();
         }
 

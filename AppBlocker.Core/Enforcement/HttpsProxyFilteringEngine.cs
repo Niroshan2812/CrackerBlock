@@ -196,6 +196,7 @@ namespace AppBlocker.Core.Enforcement
             }
         }
 
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
         private static void ApplyProxyStateToKey(RegistryKey key, bool enable, string proxyServer)
         {
             key.SetValue("ProxyEnable", enable ? 1 : 0, RegistryValueKind.DWord);
@@ -215,6 +216,8 @@ namespace AppBlocker.Core.Enforcement
 
         public static void ConfigureWindowsProxy(bool enable, string proxyServer = "127.0.0.1:18888")
         {
+            if (!OperatingSystem.IsWindows()) return;
+
             bool isSystem = IsRunningAsLocalSystem();
 
             // When enabling as LocalSystem, skip HKCU (which maps to HKU\.DEFAULT / S-1-5-18) so Windows boot/system services stay unproxied.

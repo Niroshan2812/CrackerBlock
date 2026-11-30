@@ -294,7 +294,6 @@ namespace AppBlocker.UI.ViewModels
 
                     // Send IPC notification
                     await _ipcClient.RemoveAppRuleAsync(item.Id);
-                    await _ipcClient.ToggleAppRuleAsync(item.Id);
                     await _ipcClient.ReloadRulesAsync();
 
                     SetStatus($"Rule for '{item.ProcessName}' removed.", true);
@@ -318,6 +317,16 @@ namespace AppBlocker.UI.ViewModels
 
             try
             {
+                // Prefer Service IPC first to avoid double-toggling when the background service is online
+                var ipcResp = await _ipcClient.ToggleAppRuleAsync(item.Id);
+                if (ipcResp.Success)
+                {
+                    SetStatus(ipcResp.Message ?? $"Rule for '{item.ProcessName}' updated.", true);
+                    await LoadRulesAsync();
+                    return;
+                }
+
+                // Fallback to direct SQLite update only when background service is offline (standalone / test mode)
                 await using var db = AppBlockerDbContext.CreateContext();
                 var entity = await db.AppRules.FindAsync(item.Id);
                 if (entity != null)
@@ -325,8 +334,6 @@ namespace AppBlocker.UI.ViewModels
                     entity.IsActive = !entity.IsActive;
                     await db.SaveChangesAsync();
 
-                    await _ipcClient.ToggleAppRuleAsync(item.Id);
-                    await _ipcClient.ReloadRulesAsync();
                     SetStatus($"Rule for '{item.ProcessName}' is now {(entity.IsActive ? "Active" : "Disabled")}.", true);
                     await LoadRulesAsync();
                 }

@@ -16,7 +16,10 @@ builder.Services.AddWindowsService(options =>
 
 // Configure services
 builder.Services.AddSingleton<IPinSecurityService, PinSecurityService>();
-builder.Services.AddHostedService<Worker>();
+if (OperatingSystem.IsWindows())
+{
+    builder.Services.AddHostedService<Worker>();
+}
 
 var host = builder.Build();
 

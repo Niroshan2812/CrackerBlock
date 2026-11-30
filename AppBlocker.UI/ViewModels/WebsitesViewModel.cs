@@ -263,7 +263,6 @@ namespace AppBlocker.UI.ViewModels
 
                     // Send IPC update
                     await _ipcClient.RemoveWebRuleAsync(item.Id);
-                    await _ipcClient.ToggleWebRuleAsync(item.Id);
                     await _ipcClient.ReloadRulesAsync();
 
                     SetStatus($"Domain '{item.UrlOrKeyword}' unblocked.", true);
@@ -287,6 +286,16 @@ namespace AppBlocker.UI.ViewModels
 
             try
             {
+                // Prefer Service IPC first to avoid double-toggling when the background service is online
+                var ipcResp = await _ipcClient.ToggleWebRuleAsync(item.Id);
+                if (ipcResp.Success)
+                {
+                    SetStatus(ipcResp.Message ?? $"Domain '{item.UrlOrKeyword}' updated.", true);
+                    await LoadRulesAsync();
+                    return;
+                }
+
+                // Fallback to direct SQLite update only when background service is offline (standalone / test mode)
                 await using var db = AppBlockerDbContext.CreateContext();
                 var entity = await db.WebRules.FindAsync(item.Id);
                 if (entity != null)
@@ -294,8 +303,6 @@ namespace AppBlocker.UI.ViewModels
                     entity.IsActive = !entity.IsActive;
                     await db.SaveChangesAsync();
 
-                    await _ipcClient.ToggleWebRuleAsync(item.Id);
-                    await _ipcClient.ReloadRulesAsync();
                     SetStatus($"Domain '{item.UrlOrKeyword}' is now {(entity.IsActive ? "Active" : "Paused")}.", true);
                     await LoadRulesAsync();
                 }

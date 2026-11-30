@@ -7,6 +7,7 @@ namespace AppBlocker.UI.Views
     public partial class PinPromptDialog : Window
     {
         private readonly IPinSecurityService _pinService;
+        public string VerifiedPin { get; private set; } = string.Empty;
 
         public PinPromptDialog(IPinSecurityService pinService, string promptText)
         {
@@ -62,6 +63,7 @@ namespace AppBlocker.UI.Views
             var isValid = await _pinService.ValidateMasterPinAsync(pin);
             if (isValid)
             {
+                VerifiedPin = pin;
                 DialogResult = true;
                 Close();
             }

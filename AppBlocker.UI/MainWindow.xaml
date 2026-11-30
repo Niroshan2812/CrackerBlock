@@ -7,7 +7,7 @@
         xmlns:views="clr-namespace:AppBlocker.UI.Views"
         xmlns:loc="clr-namespace:AppBlocker.UI.Services"
         mc:Ignorable="d"
-        Title="AppBlocker - Windows App &amp; Web Guardian"
+        Title="CrackerBlock v2.0 - Windows App &amp; Web Guardian"
         Height="780" Width="1180"
         MinHeight="680" MinWidth="980"
         FontFamily="Segoe UI, Nirmala UI, Iskoola Pota, sans-serif"
@@ -41,38 +41,27 @@
                     </Grid.RowDefinitions>
 
                     <!-- Branding Header with Collapse/Expand Toggle -->
-                    <Border Grid.Row="0" Padding="14,20" BorderBrush="{StaticResource BorderCardBrush}" BorderThickness="0,0,0,1">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
+                    <Border Grid.Row="0" Padding="14,16" BorderBrush="{StaticResource BorderCardBrush}" BorderThickness="0,0,0,1">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
 
-                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Border Width="40" Height="40" CornerRadius="10" Background="#261E40" BorderBrush="{StaticResource AccentPurpleBrush}" BorderThickness="1" Margin="0,0,10,0">
-                                    <TextBlock Text="🛡️" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Border>
-                                <StackPanel VerticalAlignment="Center" Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource InverseBoolToVisConverter}}">
-                                    <TextBlock Text="{loc:Loc Brand_Title}" FontSize="15" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
-                                    <TextBlock Text="{loc:Loc Brand_Subtitle}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" />
-                                </StackPanel>
-                            </StackPanel>
-
-                            <!-- Language Selector Pill & Collapse / Expand Toggle Button -->
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button Command="{Binding ToggleLanguageCommand}"
-                                        Style="{StaticResource ModernSecondaryButton}"
-                                        Padding="6,2" Height="28" Margin="0,0,5,0"
-                                        VerticalAlignment="Center"
-                                        ToolTip="{Binding Loc.SwitchLanguageTooltip}">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="🌐 " FontSize="11" VerticalAlignment="Center" />
-                                        <TextBlock Text="{Binding Loc.CurrentLanguageDisplay}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"
-                                                   Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource InverseBoolToVisConverter}}" />
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border Width="38" Height="38" CornerRadius="10" Background="#261E40" BorderBrush="{StaticResource AccentPurpleBrush}" BorderThickness="1" Margin="0,0,10,0">
+                                        <TextBlock Text="🛡️" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center" Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource InverseBoolToVisConverter}}">
+                                        <TextBlock Text="{loc:Loc Brand_Title}" FontSize="14" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{loc:Loc Brand_Subtitle}" FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
-                                </Button>
+                                </StackPanel>
 
-                                <Button Command="{Binding ToggleSidebarCommand}"
+                                <!-- Collapse / Expand Toggle Button -->
+                                <Button Grid.Column="1"
+                                        Command="{Binding ToggleSidebarCommand}"
                                         Style="{StaticResource ModernSecondaryButton}"
                                         Padding="0" Height="28" Width="28"
                                         VerticalAlignment="Center"
@@ -90,8 +79,21 @@
                                         </TextBlock.Style>
                                     </TextBlock>
                                 </Button>
-                            </StackPanel>
-                        </Grid>
+                            </Grid>
+
+                            <!-- Compact Language Selector Pill (Clean second row, no text overlap) -->
+                            <Button Command="{Binding ToggleLanguageCommand}"
+                                    Style="{StaticResource ModernSecondaryButton}"
+                                    Padding="8,2" Height="26" Margin="0,10,0,0"
+                                    HorizontalAlignment="Left"
+                                    ToolTip="{Binding Loc.SwitchLanguageTooltip}">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="🌐 " FontSize="11" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Loc.CurrentLanguageDisplay}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"
+                                               Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource InverseBoolToVisConverter}}" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
                     </Border>
 
                     <!-- Tab Navigation Buttons -->

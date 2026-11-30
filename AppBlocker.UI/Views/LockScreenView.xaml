@@ -69,11 +69,11 @@
                                         <Setter Property="Foreground" Value="{StaticResource AccentCyanBrush}" />
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding IsRecoveryKeyDisplayMode}" Value="True">
-                                        <Setter Property="Text" Value="🔑 Emergency Recovery Key Generated" />
+                                        <Setter Property="Text" Value="{loc:Loc Lock_RecoveryGeneratedBanner}" />
                                         <Setter Property="Foreground" Value="{StaticResource AccentCyanBrush}" />
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding IsRecoveryMode}" Value="True">
-                                        <Setter Property="Text" Value="⚠️ Emergency PIN Recovery Mode" />
+                                        <Setter Property="Text" Value="{loc:Loc Lock_RecoveryModeBanner}" />
                                         <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
                                     </DataTrigger>
                                 </Style.Triggers>
@@ -113,8 +113,8 @@
                 <StackPanel Visibility="{Binding IsRecoveryKeyDisplayMode, Converter={StaticResource BoolToVisConverter}}">
                     <Border Background="#1C2438" BorderBrush="{StaticResource AccentCyanBrush}" BorderThickness="1.5" CornerRadius="12" Padding="20" Margin="0,0,0,16">
                         <StackPanel>
-                            <TextBlock Text="🔑 Emergency Recovery Key" FontSize="16" FontWeight="Bold" Foreground="{StaticResource AccentCyanBrush}" HorizontalAlignment="Center" Margin="0,0,0,8" />
-                            <TextBlock Text="Please save this recovery key in a safe place. If you ever forget your Master PIN, this key is required to reset your PIN and access CrackerBlock."
+                            <TextBlock Text="{loc:Loc Lock_RecoveryTitle}" FontSize="16" FontWeight="Bold" Foreground="{StaticResource AccentCyanBrush}" HorizontalAlignment="Center" Margin="0,0,0,8" />
+                            <TextBlock Text="{loc:Loc Lock_RecoverySaveWarning}"
                                        FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,16" />
                             <Border Background="#0F111A" BorderBrush="#3B4263" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,12">
                                 <TextBox Text="{Binding GeneratedRecoveryKey, Mode=OneWay}"
@@ -133,13 +133,13 @@
                         </StackPanel>
                     </Border>
                     <Button Command="{Binding DismissRecoveryKeyDisplayCommand}" Style="{StaticResource ModernPrimaryButton}" Height="44">
-                        <TextBlock Text="Proceed to Dashboard ➔" FontSize="14" FontWeight="Bold" />
+                        <TextBlock Text="{loc:Loc Lock_RecoveryProceedBtn}" FontSize="14" FontWeight="Bold" />
                     </Button>
                 </StackPanel>
 
                 <!-- PANEL 2: Emergency Recovery Reset Form -->
                 <StackPanel Visibility="{Binding IsRecoveryMode, Converter={StaticResource BoolToVisConverter}}">
-                    <TextBlock Text="Emergency Recovery Key (CB-XXXX-XXXX-XXXX)" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
+                    <TextBlock Text="{loc:Loc Lock_RecoveryKeyPrompt}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
                     <TextBox Text="{Binding RecoveryKeyInput, UpdateSourceTrigger=PropertyChanged}"
                              FontSize="16"
                              FontWeight="Bold"
@@ -149,30 +149,30 @@
                              Padding="10"
                              Margin="0,0,0,12" />
 
-                    <TextBlock Text="New Master PIN (at least 4 digits)" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
-                    <TextBox Text="{Binding NewPinAfterRecovery, UpdateSourceTrigger=PropertyChanged}"
-                             FontSize="18"
-                             FontWeight="Bold"
-                             HorizontalContentAlignment="Center"
-                             Style="{StaticResource ModernTextBox}"
-                             Padding="10"
-                             Margin="0,0,0,12" />
+                    <TextBlock Text="{loc:Loc Lock_RecoveryNewPin}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
+                    <PasswordBox x:Name="RecoveryNewPinPasswordBox"
+                                 FontSize="18"
+                                 FontWeight="Bold"
+                                 HorizontalContentAlignment="Center"
+                                 Style="{StaticResource ModernPasswordBox}"
+                                 Padding="10"
+                                 Margin="0,0,0,12" />
 
-                    <TextBlock Text="Confirm New Master PIN" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
-                    <TextBox Text="{Binding ConfirmNewPinAfterRecovery, UpdateSourceTrigger=PropertyChanged}"
-                             FontSize="18"
-                             FontWeight="Bold"
-                             HorizontalContentAlignment="Center"
-                             Style="{StaticResource ModernTextBox}"
-                             Padding="10"
-                             Margin="0,0,0,16" />
+                    <TextBlock Text="{loc:Loc Lock_RecoveryConfirmPin}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
+                    <PasswordBox x:Name="RecoveryConfirmPinPasswordBox"
+                                 FontSize="18"
+                                 FontWeight="Bold"
+                                 HorizontalContentAlignment="Center"
+                                 Style="{StaticResource ModernPasswordBox}"
+                                 Padding="10"
+                                 Margin="0,0,0,16" />
 
                     <Button Command="{Binding SubmitRecoveryCommand}" Style="{StaticResource ModernPrimaryButton}" Height="44" Margin="0,0,0,10">
-                        <TextBlock Text="Reset Master PIN &amp; Unlock" FontSize="13" FontWeight="Bold" />
+                        <TextBlock Text="{loc:Loc Lock_RecoverySubmitBtn}" FontSize="13" FontWeight="Bold" />
                     </Button>
 
                     <Button Command="{Binding CancelRecoveryModeCommand}" Style="{StaticResource ModernSecondaryButton}" Height="36">
-                        <TextBlock Text="← Back to PIN Login" FontSize="12" />
+                        <TextBlock Text="{loc:Loc Lock_RecoveryBackBtn}" FontSize="12" />
                     </Button>
                 </StackPanel>
 
@@ -321,7 +321,7 @@
                                 Height="30"
                                 Margin="0,8,0,0"
                                 Visibility="{Binding IsSetupMode, Converter={StaticResource InverseBoolToVisConverter}}">
-                            <TextBlock Text="🔑 Forgot Master PIN? Reset with Recovery Key" FontSize="11" Foreground="{StaticResource AccentPurpleBrush}" TextDecorations="Underline" />
+                            <TextBlock Text="{loc:Loc Lock_ForgotPinBtn}" FontSize="11" Foreground="{StaticResource AccentPurpleBrush}" TextDecorations="Underline" />
                         </Button>
                     </StackPanel>
                 </StackPanel>

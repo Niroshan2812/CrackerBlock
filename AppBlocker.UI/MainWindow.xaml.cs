@@ -143,6 +143,10 @@ namespace AppBlocker.UI
 
                 if (dlg.ShowDialog() == true)
                 {
+                    if (!string.IsNullOrWhiteSpace(dlg.VerifiedPin))
+                    {
+                        await ViewModel.IpcClient.AuthenticateSessionAsync(dlg.VerifiedPin);
+                    }
                     var success = await ViewModel.PauseBlockingAsync(minutes);
                     if (success)
                     {

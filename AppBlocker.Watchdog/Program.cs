@@ -19,6 +19,59 @@ namespace AppBlocker.Watchdog
         public static int Main(string[] args)
         {
             // Parse command-line flags
+            if (args.Contains("--has-pin", StringComparer.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var pinService = new PinSecurityService();
+                    bool hasPin = pinService.HasMasterPinAsync().GetAwaiter().GetResult();
+                    return hasPin ? 10 : 0;
+                }
+                catch
+                {
+                    return 0;
+                }
+            }
+
+            if (args.Contains("--verify-auth", StringComparer.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var pinService = new PinSecurityService();
+                    if (!pinService.HasMasterPinAsync().GetAwaiter().GetResult())
+                    {
+                        WatchdogCoordinator.SignalCleanShutdown();
+                        LogMessage("No Master PIN configured; clean shutdown authorized.");
+                        return 0;
+                    }
+
+                    var secret = Environment.GetEnvironmentVariable("CRACKERBLOCK_AUTH_SECRET")?.Trim() ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(secret))
+                    {
+                        LogMessage("Unauthorized stop/uninstall attempt blocked (empty credential).");
+                        return 2;
+                    }
+
+                    bool isValid = pinService.ValidateMasterPinAsync(secret).GetAwaiter().GetResult()
+                                || pinService.ValidateRecoveryKeyAsync(secret).GetAwaiter().GetResult();
+
+                    if (isValid)
+                    {
+                        WatchdogCoordinator.SignalCleanShutdown();
+                        LogMessage("Clean shutdown authorized via Master PIN / Recovery Key.");
+                        return 0;
+                    }
+
+                    LogMessage("Unauthorized stop/uninstall attempt blocked (invalid Master PIN / Recovery Key).");
+                    return 2;
+                }
+                catch (Exception ex)
+                {
+                    LogMessage($"Authorization check error: {ex.Message}");
+                    return 2;
+                }
+            }
+
             if (args.Contains("--signal-shutdown", StringComparer.OrdinalIgnoreCase))
             {
                 WatchdogCoordinator.SignalCleanShutdown();

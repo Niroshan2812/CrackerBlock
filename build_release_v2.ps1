@@ -1,0 +1,68 @@
+# CrackerBlock v2.0 — Automated Release Builder & Packager
+param(
+    [string]$OutputDir = "$PSScriptRoot\Release_v2.0",
+    [string]$Runtime = "win-x64"
+)
+
+$ErrorActionPreference = "Stop"
+
+Write-Host "========================================================" -ForegroundColor Cyan
+Write-Host "     CrackerBlock v2.0 - Automated Release Packager     " -ForegroundColor Cyan
+Write-Host "========================================================" -ForegroundColor Cyan
+
+# 1. Clean output folder
+if (Test-Path $OutputDir) {
+    Write-Host "[1/6] Cleaning existing $OutputDir..."
+    Remove-Item -Path $OutputDir -Recurse -Force
+}
+
+$DashboardDir = Join-Path $OutputDir "Dashboard"
+$ServiceDir   = Join-Path $OutputDir "Service"
+$WatchdogTemp = Join-Path $env:TEMP ("cb_watchdog_pub_" + [Guid]::NewGuid().ToString("N"))
+$LauncherTemp = Join-Path $env:TEMP ("cb_launcher_pub_" + [Guid]::NewGuid().ToString("N"))
+
+New-Item -ItemType Directory -Path $DashboardDir -Force | Out-Null
+New-Item -ItemType Directory -Path $ServiceDir   -Force | Out-Null
+
+try {
+    # 2. Publish CrackerBlock.Launcher (Single-File EXE)
+    Write-Host "[2/6] Publishing CrackerBlock.Launcher -> CrackerBlock.exe..."
+    dotnet publish "$PSScriptRoot\CrackerBlock.Launcher\CrackerBlock.Launcher.csproj" `
+        -c Release -r $Runtime --self-contained false -p:PublishSingleFile=true -o $LauncherTemp --nologo
+    Copy-Item -Path (Join-Path $LauncherTemp "CrackerBlock.exe") -Destination (Join-Path $OutputDir "CrackerBlock.exe") -Force
+
+    # 3. Publish AppBlocker.UI -> Dashboard\
+    Write-Host "[3/6] Publishing AppBlocker.UI -> Dashboard\..."
+    dotnet publish "$PSScriptRoot\AppBlocker.UI\AppBlocker.UI.csproj" `
+        -c Release -r $Runtime --self-contained false -o $DashboardDir --nologo
+
+    # 4. Publish AppBlocker.Service -> Service\
+    Write-Host "[4/6] Publishing AppBlocker.Service -> Service\..."
+    dotnet publish "$PSScriptRoot\AppBlocker.Service\AppBlocker.Service.csproj" `
+        -c Release -r $Runtime --self-contained false -o $ServiceDir --nologo
+
+    # 5. Publish AppBlocker.Watchdog and bundle directly inside Service\
+    Write-Host "[5/6] Publishing AppBlocker.Watchdog -> Service\..."
+    dotnet publish "$PSScriptRoot\AppBlocker.Watchdog\AppBlocker.Watchdog.csproj" `
+        -c Release -r $Runtime --self-contained false -o $WatchdogTemp --nologo
+
+    Copy-Item -Path (Join-Path $WatchdogTemp "AppBlocker.Watchdog.*") -Destination $ServiceDir -Force
+
+    # 6. Copy v2.0 Scripts & User Testing Manual
+    Write-Host "[6/6] Copying Start/Uninstall scripts and documentation..."
+    Copy-Item -Path "$PSScriptRoot\Release_v1.0\Start_CrackerBlock.bat" -Destination (Join-Path $OutputDir "Start_CrackerBlock.bat") -Force
+    Copy-Item -Path "$PSScriptRoot\Release_v1.0\Uninstall_CrackerBlock.bat" -Destination (Join-Path $OutputDir "Uninstall_CrackerBlock.bat") -Force
+    if (Test-Path "$PSScriptRoot\USER_TESTING_MANUAL.md") {
+        Copy-Item -Path "$PSScriptRoot\USER_TESTING_MANUAL.md" -Destination (Join-Path $OutputDir "USER_TESTING_MANUAL.md") -Force
+    }
+
+    Write-Host ""
+    Write-Host "========================================================" -ForegroundColor Green
+    Write-Host "  CrackerBlock v2.0 successfully packaged!" -ForegroundColor Green
+    Write-Host "  Output: $OutputDir" -ForegroundColor Green
+    Write-Host "========================================================" -ForegroundColor Green
+}
+finally {
+    if (Test-Path $WatchdogTemp) { Remove-Item $WatchdogTemp -Recurse -Force -ErrorAction SilentlyContinue }
+    if (Test-Path $LauncherTemp) { Remove-Item $LauncherTemp -Recurse -Force -ErrorAction SilentlyContinue }
+}

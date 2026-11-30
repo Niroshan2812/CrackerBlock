@@ -48,8 +48,15 @@ namespace AppBlocker.Core.Data
             _connectionString = $"Data Source={customDbPath};Mode=ReadWriteCreate;Cache=Shared;Default Timeout=15;";
         }
 
+        private static volatile bool _directoryEnsured = false;
+
         public static void EnsureDatabaseDirectory()
         {
+            if (_directoryEnsured && Directory.Exists(DefaultDbDirectory))
+            {
+                return;
+            }
+
             try
             {
                 if (!Directory.Exists(DefaultDbDirectory))
@@ -57,26 +64,31 @@ namespace AppBlocker.Core.Data
                     Directory.CreateDirectory(DefaultDbDirectory);
                 }
 
-                if (OperatingSystem.IsWindows())
-                {
-                    try
-                    {
-                        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                        {
-                            FileName = "icacls.exe",
-                            Arguments = $"\"{DefaultDbDirectory}\" /grant *S-1-5-32-545:(OI)(CI)F /T /Q",
-                            CreateNoWindow = true,
-                            UseShellExecute = false
-                        });
-                        p?.WaitForExit(2000);
-                    }
-                    catch { }
-                }
+                _directoryEnsured = true;
             }
             catch
             {
                 // Fallback handled in specific environments
             }
+        }
+
+        private static void ConfigureDatabaseDirectoryPermissionsOnce()
+        {
+            if (!OperatingSystem.IsWindows()) return;
+
+            try
+            {
+                // Grant Modify (M) rather than FullControl (F) so UI/Service SQLite WAL works without exposing ACL takeover
+                using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "icacls.exe",
+                    Arguments = $"\"{DefaultDbDirectory}\" /grant *S-1-5-32-545:(OI)(CI)M /T /Q",
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+                p?.WaitForExit(2000);
+            }
+            catch { }
         }
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
@@ -150,6 +162,7 @@ namespace AppBlocker.Core.Data
         public static void InitializeDatabase()
         {
             EnsureDatabaseDirectory();
+            ConfigureDatabaseDirectoryPermissionsOnce();
             using var context = CreateContext();
             context.Database.EnsureCreated();
             try

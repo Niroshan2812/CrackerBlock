@@ -64,11 +64,15 @@ namespace AppBlocker.Tests
             Assert.Contains("sc.exe failureflag \"AppBlockerService\" 1", installScript);
             Assert.Contains("sc.exe create \"AppBlockerService\"", installScript);
             Assert.Contains("start= delayed-auto", installScript);
+            Assert.Contains("SafeBoot\\Minimal\\AppBlockerService", installScript);
+            Assert.Contains("SafeBoot\\Network\\AppBlockerService", installScript);
             Assert.Contains("binPath= \"C:\\Program Files\\AppBlocker\\AppBlocker.Service.exe\"", installScript);
 
             var uninstallScript = ServiceRecoveryManager.GenerateUninstallScript("AppBlockerService");
             Assert.Contains("sc.exe stop \"AppBlockerService\"", uninstallScript);
             Assert.Contains("sc.exe delete \"AppBlockerService\"", uninstallScript);
+            Assert.Contains("SafeBoot\\Minimal\\AppBlockerService", uninstallScript);
+            Assert.Contains("SafeBoot\\Network\\AppBlockerService", uninstallScript);
         }
     }
 }

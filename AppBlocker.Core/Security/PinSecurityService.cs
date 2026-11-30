@@ -321,6 +321,11 @@ namespace AppBlocker.Core.Security
 
         public async Task<(bool Success, string NewRecoveryKey)> ResetPinWithRecoveryKeyAsync(string recoveryKey, string newPin)
         {
+            if (IsLockedOut(out _))
+            {
+                return (false, string.Empty);
+            }
+
             if (string.IsNullOrWhiteSpace(recoveryKey) || string.IsNullOrWhiteSpace(newPin) || newPin.Length < 4)
             {
                 return (false, string.Empty);
@@ -363,6 +368,55 @@ namespace AppBlocker.Core.Security
 
             await db.SaveChangesAsync();
             return (true, freshRecoveryKey);
+        }
+
+        public async Task<bool> HasRecoveryKeyAsync()
+        {
+            await using var db = OpenDbContext();
+            var user = await db.Users.FirstOrDefaultAsync();
+            return user != null && !string.IsNullOrWhiteSpace(user.RecoveryKeyHash);
+        }
+
+        public async Task<(bool Success, string NewRecoveryKey)> RegenerateRecoveryKeyAsync(string currentPin)
+        {
+            if (string.IsNullOrWhiteSpace(currentPin) || IsLockedOut(out _))
+            {
+                return (false, string.Empty);
+            }
+
+            await using var db = OpenDbContext();
+            var user = await db.Users.FirstOrDefaultAsync();
+            if (user == null)
+            {
+                return (false, string.Empty);
+            }
+
+            if (!VerifyPin(currentPin, user.PinHash))
+            {
+                RecordFailedAttempt();
+                db.Logs.Add(new SystemLog
+                {
+                    Timestamp = DateTime.UtcNow,
+                    EventType = "Failed PIN",
+                    Description = "Attempt to regenerate Emergency Recovery Key failed due to incorrect Master PIN."
+                });
+                await db.SaveChangesAsync();
+                return (false, string.Empty);
+            }
+
+            ResetLockout();
+            var freshKey = GenerateRecoveryKey();
+            user.RecoveryKeyHash = HashRecoveryKey(freshKey);
+
+            db.Logs.Add(new SystemLog
+            {
+                Timestamp = DateTime.UtcNow,
+                EventType = "Recovery Key Generated",
+                Description = "A new Emergency Recovery Key was generated from Settings."
+            });
+
+            await db.SaveChangesAsync();
+            return (true, freshKey);
         }
     }
 }

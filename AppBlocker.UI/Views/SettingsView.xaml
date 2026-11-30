@@ -732,6 +732,49 @@
                             <Button Content="{loc:Loc Settings_PinUpdateBtn}" Command="{Binding ChangePinCommand}" Style="{StaticResource ModernPrimaryButton}" Height="38" />
                         </StackPanel>
                     </Grid>
+
+                    <!-- Emergency Recovery Key Management Subsection -->
+                    <Border Background="#161C2E" BorderBrush="#2C3552" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,6,0,0">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{loc:Loc Settings_RecoveryTitle}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource AccentCyanBrush}" />
+                                    <TextBlock Text="{Binding RecoveryKeyStatusText}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,3,12,0" />
+                                </StackPanel>
+                                <Button Grid.Column="1"
+                                        Content="{loc:Loc Settings_RecoveryGenerateBtn}"
+                                        Command="{Binding RegenerateRecoveryKeyCommand}"
+                                        Style="{StaticResource ModernSecondaryButton}"
+                                        Height="34" Padding="14,0" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Grid Margin="0,12,0,0" Visibility="{Binding GeneratedSettingsRecoveryKey, Converter={StaticResource StringNotEmptyToVisConverter}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Background="#0F111A" BorderBrush="{StaticResource AccentCyanBrush}" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,10,0">
+                                    <TextBox Text="{Binding GeneratedSettingsRecoveryKey, Mode=OneWay}"
+                                             IsReadOnly="True"
+                                             FontSize="16" FontWeight="Bold"
+                                             FontFamily="Consolas, Courier New, monospace"
+                                             Foreground="{StaticResource AccentCyanBrush}"
+                                             Background="Transparent" BorderThickness="0"
+                                             HorizontalContentAlignment="Center" />
+                                </Border>
+                                <Button Grid.Column="1"
+                                        Command="{Binding CopySettingsRecoveryKeyCommand}"
+                                        Style="{StaticResource ModernSecondaryButton}"
+                                        Height="38" Padding="14,0">
+                                    <TextBlock Text="{Binding RecoveryCopyButtonText}" FontSize="12" FontWeight="SemiBold" />
+                                </Button>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </Border>
 

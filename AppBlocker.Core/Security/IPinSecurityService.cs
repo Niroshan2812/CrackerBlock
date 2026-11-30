@@ -16,5 +16,7 @@ namespace AppBlocker.Core.Security
         Task<bool> ChangeMasterPinAsync(string currentPin, string newPin);
         Task<bool> ValidateRecoveryKeyAsync(string recoveryKey);
         Task<(bool Success, string NewRecoveryKey)> ResetPinWithRecoveryKeyAsync(string recoveryKey, string newPin);
+        Task<bool> HasRecoveryKeyAsync();
+        Task<(bool Success, string NewRecoveryKey)> RegenerateRecoveryKeyAsync(string currentPin);
     }
 }

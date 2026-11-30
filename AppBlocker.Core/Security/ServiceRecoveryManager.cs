@@ -72,6 +72,8 @@ namespace AppBlocker.Core.Security
             sb.AppendLine("echo Configuring Watchdog and Crash Recovery actions...");
             sb.AppendLine($"sc.exe failure \"{serviceName}\" reset= 86400 actions= restart/5000/restart/5000/restart/5000");
             sb.AppendLine($"sc.exe failureflag \"{serviceName}\" 1");
+            sb.AppendLine($"reg add \"HKLM\\SYSTEM\\CurrentControlSet\\Control\\SafeBoot\\Minimal\\{serviceName}\" /ve /t REG_SZ /d \"Service\" /f >nul 2>&1");
+            sb.AppendLine($"reg add \"HKLM\\SYSTEM\\CurrentControlSet\\Control\\SafeBoot\\Network\\{serviceName}\" /ve /t REG_SZ /d \"Service\" /f >nul 2>&1");
             sb.AppendLine();
             sb.AppendLine($"echo Starting {serviceName}...");
             sb.AppendLine($"sc.exe start \"{serviceName}\"");
@@ -91,6 +93,8 @@ namespace AppBlocker.Core.Security
             sb.AppendLine($"sc.exe stop \"{serviceName}\"");
             sb.AppendLine($"echo Deleting {serviceName}...");
             sb.AppendLine($"sc.exe delete \"{serviceName}\"");
+            sb.AppendLine($"reg delete \"HKLM\\SYSTEM\\CurrentControlSet\\Control\\SafeBoot\\Minimal\\{serviceName}\" /f >nul 2>&1");
+            sb.AppendLine($"reg delete \"HKLM\\SYSTEM\\CurrentControlSet\\Control\\SafeBoot\\Network\\{serviceName}\" /f >nul 2>&1");
             sb.AppendLine("echo Service uninstalled successfully.");
             return sb.ToString();
         }

@@ -1,4 +1,5 @@
 @echo off
+setlocal enabledelayedexpansion
 :: Check Administrator Privileges
 net session >nul 2>&1
 if %errorLevel% neq 0 (
@@ -9,16 +10,27 @@ if %errorLevel% neq 0 (
 )
 
 set SERVICE_NAME=AppBlockerService
+set WATCHDOG_EXE=
+if exist "%~dp0AppBlocker.Watchdog\bin\Release\net9.0\AppBlocker.Watchdog.exe" set WATCHDOG_EXE=%~dp0AppBlocker.Watchdog\bin\Release\net9.0\AppBlocker.Watchdog.exe
+if exist "%~dp0AppBlocker.Watchdog\bin\Debug\net9.0\AppBlocker.Watchdog.exe" set WATCHDOG_EXE=%~dp0AppBlocker.Watchdog\bin\Debug\net9.0\AppBlocker.Watchdog.exe
+if exist "%~dp0Release_v2.0\Service\AppBlocker.Watchdog.exe" set WATCHDOG_EXE=%~dp0Release_v2.0\Service\AppBlocker.Watchdog.exe
+if exist "%~dp0Release_v1.0\Service\AppBlocker.Watchdog.exe" set WATCHDOG_EXE=%~dp0Release_v1.0\Service\AppBlocker.Watchdog.exe
 
-echo [1/4] Signaling Authorized Clean Shutdown to Watchdog...
-if exist "%~dp0AppBlocker.Watchdog\bin\Debug\net9.0\AppBlocker.Watchdog.exe" (
-    "%~dp0AppBlocker.Watchdog\bin\Debug\net9.0\AppBlocker.Watchdog.exe" --signal-shutdown >nul 2>&1
-)
-if exist "%~dp0AppBlocker.Watchdog\bin\Release\net9.0\AppBlocker.Watchdog.exe" (
-    "%~dp0AppBlocker.Watchdog\bin\Release\net9.0\AppBlocker.Watchdog.exe" --signal-shutdown >nul 2>&1
-)
-if exist "%~dp0Release_v1.0\Service\AppBlocker.Watchdog.exe" (
-    "%~dp0Release_v1.0\Service\AppBlocker.Watchdog.exe" --signal-shutdown >nul 2>&1
+echo [1/4] Verifying Master PIN Authorization & Signaling Watchdog...
+if defined WATCHDOG_EXE (
+    "%WATCHDOG_EXE%" --has-pin >nul 2>&1
+    if !errorLevel! equ 10 (
+        echo Master PIN protection is active. Authorization is required to stop CrackerBlock.
+        powershell -NoProfile -ExecutionPolicy Bypass -Command "$sec = Read-Host -AsSecureString 'Enter Master PIN (or Recovery Key CB-XXXX-XXXX-XXXX)'; $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec); try { $env:CRACKERBLOCK_AUTH_SECRET = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr); $p = Start-Process -FilePath '%WATCHDOG_EXE%' -ArgumentList '--verify-auth' -Wait -PassThru -WindowStyle Hidden; exit $p.ExitCode } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr); $env:CRACKERBLOCK_AUTH_SECRET = $null }"
+        if !errorLevel! neq 0 (
+            echo.
+            echo [DENIED] Invalid Master PIN or Recovery Key. Service stop aborted!
+            pause
+            exit /b 1
+        )
+    ) else (
+        "%WATCHDOG_EXE%" --signal-shutdown >nul 2>&1
+    )
 )
 taskkill /F /IM AppBlocker.Watchdog.exe >nul 2>&1
 
@@ -43,7 +55,7 @@ ipconfig /flushdns >nul
 
 echo.
 echo ========================================================
-echo  AppBlocker Service stopped successfully!
+echo  CrackerBlock Service stopped successfully!
 echo  Windows System Proxy disabled and Internet restored.
 echo ========================================================
 pause

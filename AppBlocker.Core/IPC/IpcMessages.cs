@@ -8,13 +8,15 @@ namespace AppBlocker.Core.IPC
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
         public string Command { get; set; } = string.Empty;
         public string? Payload { get; set; }
+        public string? SessionToken { get; set; }
 
-        public static IpcRequest Create(string command, object? payload = null)
+        public static IpcRequest Create(string command, object? payload = null, string? sessionToken = null)
         {
             return new IpcRequest
             {
                 Command = command,
-                Payload = payload != null ? JsonSerializer.Serialize(payload) : null
+                Payload = payload != null ? JsonSerializer.Serialize(payload) : null,
+                SessionToken = sessionToken
             };
         }
 
@@ -152,5 +154,16 @@ namespace AppBlocker.Core.IPC
         public bool BlockGaming { get; set; } = true;
         public bool EnforceSafeSearch { get; set; } = true;
         public bool BlockVpnAndBypass { get; set; } = true;
+    }
+
+    public class AuthenticateSessionDto
+    {
+        public string Pin { get; set; } = string.Empty;
+    }
+
+    public class AuthSessionResponseDto
+    {
+        public string SessionToken { get; set; } = string.Empty;
+        public DateTime ExpiresAtUtc { get; set; }
     }
 }

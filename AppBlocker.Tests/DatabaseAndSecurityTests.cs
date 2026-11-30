@@ -216,5 +216,53 @@ namespace AppBlocker.Tests
             // New recovery key must be valid
             Assert.True(await _pinService.ValidateRecoveryKeyAsync(newKey));
         }
+
+        [Fact]
+        public async Task PinSecurityService_RegenerateRecoveryKey_And_HasRecoveryKey_Works()
+        {
+            Assert.False(await _pinService.HasRecoveryKeyAsync());
+
+            var (created, firstKey) = await _pinService.SetMasterPinWithRecoveryKeyAsync("2468");
+            Assert.True(created);
+            Assert.True(await _pinService.HasRecoveryKeyAsync());
+
+            // Wrong PIN must fail regeneration
+            var (wrongPinOk, emptyKey) = await _pinService.RegenerateRecoveryKeyAsync("0000");
+            Assert.False(wrongPinOk);
+            Assert.Empty(emptyKey);
+
+            // Correct PIN issues fresh key and invalidates previous key
+            var (regenOk, secondKey) = await _pinService.RegenerateRecoveryKeyAsync("2468");
+            Assert.True(regenOk);
+            Assert.StartsWith("CB-", secondKey);
+            Assert.NotEqual(firstKey, secondKey);
+            Assert.False(await _pinService.ValidateRecoveryKeyAsync(firstKey));
+            Assert.True(await _pinService.ValidateRecoveryKeyAsync(secondKey));
+        }
+
+        [Fact]
+        public async Task PinSecurityService_ResetPinWithRecoveryKey_EnforcesBruteForceLockout()
+        {
+            var (_, validKey) = await _pinService.SetMasterPinWithRecoveryKeyAsync("1357");
+
+            // Trigger brute-force lockout with invalid recovery key guesses
+            for (int i = 0; i < PinSecurityService.MaxFailedAttempts; i++)
+            {
+                var (ok, _) = await _pinService.ResetPinWithRecoveryKeyAsync("CB-FAKE-FAKE-FAKE", "9999");
+                Assert.False(ok);
+            }
+
+            Assert.True(_pinService.IsLockedOut(out _));
+
+            // Even the valid recovery key must be rejected while locked out
+            var (blockedOk, _) = await _pinService.ResetPinWithRecoveryKeyAsync(validKey, "9999");
+            Assert.False(blockedOk);
+
+            // After lockout clears, valid recovery key succeeds
+            _pinService.ResetLockout();
+            var (unblockedOk, freshKey) = await _pinService.ResetPinWithRecoveryKeyAsync(validKey, "9999");
+            Assert.True(unblockedOk);
+            Assert.StartsWith("CB-", freshKey);
+        }
     }
 }

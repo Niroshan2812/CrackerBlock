@@ -49,7 +49,7 @@ namespace AppBlocker.Core.Security
                     return _heldShutdownEvent;
                 }
 
-                if (EventWaitHandle.TryOpenExisting(ShutdownEventName, out var existing))
+                if (OperatingSystem.IsWindows() && EventWaitHandle.TryOpenExisting(ShutdownEventName, out var existing))
                 {
                     _heldShutdownEvent = existing;
                     return _heldShutdownEvent;
@@ -68,51 +68,53 @@ namespace AppBlocker.Core.Security
         /// </summary>
         public static EventWaitHandle CreateOrOpenShutdownEvent(out bool createdNew)
         {
-            try
+            if (OperatingSystem.IsWindows())
             {
-                var security = new EventWaitHandleSecurity();
-
-                // 1. LocalSystem FullControl
-                security.AddAccessRule(new EventWaitHandleAccessRule(
-                    new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
-                    EventWaitHandleRights.FullControl,
-                    AccessControlType.Allow));
-
-                // 2. Builtin Administrators FullControl
-                security.AddAccessRule(new EventWaitHandleAccessRule(
-                    new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
-                    EventWaitHandleRights.FullControl,
-                    AccessControlType.Allow));
-
-                // 3. Creator/Current Process Owner FullControl (supports standalone/test execution)
-                var currentUserSid = WindowsIdentity.GetCurrent().User;
-                if (currentUserSid != null)
+                try
                 {
+                    var security = new EventWaitHandleSecurity();
+
+                    // 1. LocalSystem FullControl
                     security.AddAccessRule(new EventWaitHandleAccessRule(
-                        currentUserSid,
+                        new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
                         EventWaitHandleRights.FullControl,
                         AccessControlType.Allow));
+
+                    // 2. Builtin Administrators FullControl
+                    security.AddAccessRule(new EventWaitHandleAccessRule(
+                        new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+                        EventWaitHandleRights.FullControl,
+                        AccessControlType.Allow));
+
+                    // 3. Creator/Current Process Owner FullControl (supports standalone/test execution)
+                    var currentUserSid = WindowsIdentity.GetCurrent().User;
+                    if (currentUserSid != null)
+                    {
+                        security.AddAccessRule(new EventWaitHandleAccessRule(
+                            currentUserSid,
+                            EventWaitHandleRights.FullControl,
+                            AccessControlType.Allow));
+                    }
+
+                    // 4. Everyone (WorldSid) Synchronize & ReadPermissions only (cannot call Set/Reset unless admin/owner)
+                    var worldSid = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
+                    security.AddAccessRule(new EventWaitHandleAccessRule(
+                        worldSid,
+                        EventWaitHandleRights.Synchronize | EventWaitHandleRights.ReadPermissions,
+                        AccessControlType.Allow));
+
+                    return EventWaitHandleAcl.Create(
+                        initialState: false,
+                        mode: EventResetMode.ManualReset,
+                        name: ShutdownEventName,
+                        createdNew: out createdNew,
+                        eventSecurity: security);
                 }
-
-                // 4. Everyone (WorldSid) Synchronize & ReadPermissions only (cannot call Set/Reset unless admin/owner)
-                var worldSid = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
-                security.AddAccessRule(new EventWaitHandleAccessRule(
-                    worldSid,
-                    EventWaitHandleRights.Synchronize | EventWaitHandleRights.ReadPermissions,
-                    AccessControlType.Allow));
-
-                return EventWaitHandleAcl.Create(
-                    initialState: false,
-                    mode: EventResetMode.ManualReset,
-                    name: ShutdownEventName,
-                    createdNew: out createdNew,
-                    eventSecurity: security);
+                catch { }
             }
-            catch
-            {
-                // Fallback for environments where ACL manipulation might be constrained
-                return new EventWaitHandle(false, EventResetMode.ManualReset, ShutdownEventName, out createdNew);
-            }
+
+            // Fallback for non-Windows or environments where ACL manipulation might be constrained
+            return new EventWaitHandle(false, EventResetMode.ManualReset, ShutdownEventName, out createdNew);
         }
 
         /// <summary>
@@ -328,7 +330,10 @@ namespace AppBlocker.Core.Security
             var direct = Path.Combine(baseDir, "AppBlocker.Watchdog.exe");
             if (File.Exists(direct)) return direct;
 
-            // Relative path in workspace (Debug/Release build layout)
+            // Relative path in workspace (Release then Debug build layout)
+            var releaseCandidate = Path.GetFullPath(Path.Combine(baseDir, @"..\..\..\..\AppBlocker.Watchdog\bin\Release\net9.0\AppBlocker.Watchdog.exe"));
+            if (File.Exists(releaseCandidate)) return releaseCandidate;
+
             var devCandidate = Path.GetFullPath(Path.Combine(baseDir, @"..\..\..\..\AppBlocker.Watchdog\bin\Debug\net9.0\AppBlocker.Watchdog.exe"));
             if (File.Exists(devCandidate)) return devCandidate;
 
@@ -347,7 +352,10 @@ namespace AppBlocker.Core.Security
             var direct = Path.Combine(baseDir, "AppBlocker.Service.exe");
             if (File.Exists(direct)) return direct;
 
-            // Relative path in workspace (Debug build layout)
+            // Relative path in workspace (Release then Debug build layout)
+            var releaseCandidate = Path.GetFullPath(Path.Combine(baseDir, @"..\..\..\..\AppBlocker.Service\bin\Release\net9.0\AppBlocker.Service.exe"));
+            if (File.Exists(releaseCandidate)) return releaseCandidate;
+
             var devCandidate = Path.GetFullPath(Path.Combine(baseDir, @"..\..\..\..\AppBlocker.Service\bin\Debug\net9.0\AppBlocker.Service.exe"));
             if (File.Exists(devCandidate)) return devCandidate;
 

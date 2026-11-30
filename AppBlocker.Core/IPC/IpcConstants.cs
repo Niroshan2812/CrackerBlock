@@ -36,6 +36,8 @@ namespace AppBlocker.Core.IPC
             public const string GetSafeChildModeState = "GetSafeChildModeState";
             public const string RunDiagnostics = "RunDiagnostics";
             public const string RepairDiagnostics = "RepairDiagnostics";
+            public const string AuthenticateSession = "AuthenticateSession";
+            public const string RevokeSession = "RevokeSession";
         }
     }
 }

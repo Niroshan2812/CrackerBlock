@@ -99,6 +99,18 @@ namespace AppBlocker.UI.ViewModels
         private bool _isPinSuccess;
 
         [ObservableProperty]
+        private bool _hasRecoveryKey;
+
+        [ObservableProperty]
+        private string _recoveryKeyStatusText = "Checking recovery key status...";
+
+        [ObservableProperty]
+        private string _generatedSettingsRecoveryKey = string.Empty;
+
+        [ObservableProperty]
+        private string _recoveryCopyButtonText = "📋 Copy Key";
+
+        [ObservableProperty]
         private string _generalStatusMessage = string.Empty;
 
         partial void OnGeneralStatusMessageChanged(string value)
@@ -239,6 +251,15 @@ namespace AppBlocker.UI.ViewModels
             {
                 MachineId = TrialLicenseService.Instance.MachineId;
                 TrialRemainingText = TrialLicenseService.Instance.GetFormattedRemainingTime(LocalizationManager.Instance.IsSinhala);
+
+                try
+                {
+                    HasRecoveryKey = await _pinService.HasRecoveryKeyAsync();
+                    RecoveryKeyStatusText = HasRecoveryKey
+                        ? "Configured (Enter current Master PIN above to regenerate a new key)"
+                        : "Not configured yet — enter your current Master PIN above and click Generate Recovery Key.";
+                }
+                catch { }
 
                 var isAvailable = await _ipcClient.IsServiceAvailableAsync();
                 IsServiceConnected = isAvailable;
@@ -385,6 +406,51 @@ namespace AppBlocker.UI.ViewModels
             else
             {
                 SetPinStatus("Incorrect current PIN.", false);
+            }
+        }
+
+        [RelayCommand]
+        private async Task RegenerateRecoveryKeyAsync()
+        {
+            if (string.IsNullOrWhiteSpace(CurrentPinInput))
+            {
+                SetPinStatus("Enter your current Master PIN above to generate or regenerate a Recovery Key.", false);
+                return;
+            }
+
+            if (_pinService.IsLockedOut(out var rem))
+            {
+                SetPinStatus($"Too many failed attempts. Try again in {Math.Ceiling(rem.TotalSeconds)}s.", false);
+                return;
+            }
+
+            var (success, newKey) = await _pinService.RegenerateRecoveryKeyAsync(CurrentPinInput);
+            if (success)
+            {
+                GeneratedSettingsRecoveryKey = newKey;
+                RecoveryCopyButtonText = "📋 Copy Key";
+                HasRecoveryKey = true;
+                RecoveryKeyStatusText = "Configured — Save your newly generated key below in a safe place.";
+                CurrentPinInput = string.Empty;
+                SetPinStatus("New Emergency Recovery Key generated! Save it somewhere safe.", true);
+            }
+            else
+            {
+                SetPinStatus("Incorrect current Master PIN.", false);
+            }
+        }
+
+        [RelayCommand]
+        private void CopySettingsRecoveryKey()
+        {
+            if (!string.IsNullOrWhiteSpace(GeneratedSettingsRecoveryKey))
+            {
+                try
+                {
+                    System.Windows.Clipboard.SetText(GeneratedSettingsRecoveryKey);
+                    RecoveryCopyButtonText = "✅ Copied!";
+                }
+                catch { }
             }
         }
 

@@ -52,7 +52,7 @@ namespace AppBlocker.UI.Services
 
                 if (!string.IsNullOrEmpty(serviceExe) && File.Exists(serviceExe))
                 {
-                    cmdArgs = $"/c sc.exe query {ServiceName} >nul 2>&1 || sc.exe create {ServiceName} binPath= \"\"{serviceExe}\"\" start= delayed-auto DisplayName= \"CrackerBlock Enforcement Engine\" & sc.exe config {ServiceName} binPath= \"\"{serviceExe}\"\" start= delayed-auto & sc.exe failure {ServiceName} reset= 86400 actions= restart/5000/restart/5000/restart/5000 & sc.exe failureflag {ServiceName} 1 & if not exist \"%ProgramData%\\AppBlocker\" mkdir \"%ProgramData%\\AppBlocker\" & icacls \"%ProgramData%\\AppBlocker\" /grant \"*S-1-5-32-545:(OI)(CI)F\" /T /Q & sc.exe start {ServiceName}";
+                    cmdArgs = $"/c (sc.exe query {ServiceName} >nul 2>&1 || sc.exe create {ServiceName} binPath= \"\"{serviceExe}\"\" start= delayed-auto DisplayName= \"CrackerBlock Enforcement Engine\") & sc.exe config {ServiceName} binPath= \"\"{serviceExe}\"\" start= delayed-auto & sc.exe failure {ServiceName} reset= 86400 actions= restart/5000/restart/5000/restart/5000 & sc.exe failureflag {ServiceName} 1 & reg add \"HKLM\\SYSTEM\\CurrentControlSet\\Control\\SafeBoot\\Minimal\\{ServiceName}\" /ve /t REG_SZ /d \"Service\" /f >nul 2>&1 & reg add \"HKLM\\SYSTEM\\CurrentControlSet\\Control\\SafeBoot\\Network\\{ServiceName}\" /ve /t REG_SZ /d \"Service\" /f >nul 2>&1 & (if not exist \"%ProgramData%\\AppBlocker\" mkdir \"%ProgramData%\\AppBlocker\") & icacls \"%ProgramData%\\AppBlocker\" /grant \"*S-1-5-32-545:(OI)(CI)M\" /T /Q >nul 2>&1 & sc.exe start {ServiceName}";
                 }
                 else
                 {

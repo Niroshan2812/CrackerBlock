@@ -11,6 +11,8 @@ namespace AppBlocker.UI.ViewModels
     {
         private readonly IPinSecurityService _pinService;
         private readonly Action _onAuthenticated;
+        private readonly Action<string>? _onAuthenticatedWithPin;
+        private string _lastVerifiedPin = string.Empty;
 
         public LocalizationManager Loc => LocalizationManager.Instance;
 
@@ -77,10 +79,11 @@ namespace AppBlocker.UI.ViewModels
         [ObservableProperty]
         private string _copyButtonText = "📋 Copy Key";
 
-        public LockScreenViewModel(IPinSecurityService pinService, Action onAuthenticated)
+        public LockScreenViewModel(IPinSecurityService pinService, Action onAuthenticated, Action<string>? onAuthenticatedWithPin = null)
         {
             _pinService = pinService;
             _onAuthenticated = onAuthenticated;
+            _onAuthenticatedWithPin = onAuthenticatedWithPin;
         }
 
         [RelayCommand]
@@ -121,6 +124,9 @@ namespace AppBlocker.UI.ViewModels
         public void DismissRecoveryKeyDisplay()
         {
             IsRecoveryKeyDisplayMode = false;
+            var verifiedPin = _lastVerifiedPin;
+            _lastVerifiedPin = string.Empty;
+            _onAuthenticatedWithPin?.Invoke(verifiedPin);
             _onAuthenticated();
         }
 
@@ -151,6 +157,7 @@ namespace AppBlocker.UI.ViewModels
                 var (success, freshKey) = await _pinService.ResetPinWithRecoveryKeyAsync(RecoveryKeyInput, NewPinAfterRecovery);
                 if (success)
                 {
+                    _lastVerifiedPin = NewPinAfterRecovery;
                     IsRecoveryMode = false;
                     GeneratedRecoveryKey = freshKey;
                     CopyButtonText = "📋 Copy Key";
@@ -254,6 +261,7 @@ namespace AppBlocker.UI.ViewModels
                     var (created, recoveryKey) = await _pinService.SetMasterPinWithRecoveryKeyAsync(PinInput);
                     if (created)
                     {
+                        _lastVerifiedPin = PinInput;
                         GeneratedRecoveryKey = recoveryKey;
                         CopyButtonText = "📋 Copy Key";
                         IsRecoveryKeyDisplayMode = true;
@@ -276,9 +284,11 @@ namespace AppBlocker.UI.ViewModels
                     var isValid = await _pinService.ValidateMasterPinAsync(PinInput);
                     if (isValid)
                     {
+                        var verifiedPin = PinInput;
                         SetStatus("PIN verified! Access granted.", false);
                         await Task.Delay(300);
                         PinInput = string.Empty;
+                        _onAuthenticatedWithPin?.Invoke(verifiedPin);
                         _onAuthenticated();
                     }
                     else

@@ -355,6 +355,40 @@ namespace AppBlocker.Core.Diagnostics
             if (!OperatingSystem.IsWindows()) return (true, "Non-Windows platform.");
             try
             {
+                bool isSystem = false;
+                try
+                {
+                    using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+                    isSystem = identity.IsSystem;
+                }
+                catch { }
+
+                // When running inside the LocalSystem Windows Service, inspect interactive user hives
+                // (since LocalSystem's own HKCU/.DEFAULT is intentionally kept unproxied to prevent boot stalls)
+                if (isSystem)
+                {
+                    foreach (var sid in Registry.Users.GetSubKeyNames())
+                    {
+                        if (sid.StartsWith("S-1-5-21-", StringComparison.OrdinalIgnoreCase) &&
+                            !sid.EndsWith("_Classes", StringComparison.OrdinalIgnoreCase))
+                        {
+                            try
+                            {
+                                using var userKey = Registry.Users.OpenSubKey($@"{sid}\Software\Microsoft\Windows\CurrentVersion\Internet Settings");
+                                var uEnabled = userKey?.GetValue("ProxyEnable") as int? ?? 0;
+                                var uServer = userKey?.GetValue("ProxyServer") as string ?? string.Empty;
+                                if (uEnabled == 1 && uServer.Contains(port.ToString()))
+                                {
+                                    return (true, $"System proxy active for user session on {uServer}.");
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+
+                    return (false, $"Interactive user proxy not routed to engine port {port}.");
+                }
+
                 using var hkcu = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings");
                 var enabled = hkcu?.GetValue("ProxyEnable") as int? ?? 0;
                 var server = hkcu?.GetValue("ProxyServer") as string ?? string.Empty;

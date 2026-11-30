@@ -45,20 +45,21 @@ if %errorLevel% neq 0 (
     sc.exe config "%SERVICE_NAME%" binPath= "\"%SERVICE_EXE%\"" start= delayed-auto
 )
 
-echo [2/3] Configuring Watchdog and Crash Auto-Recovery...
+echo [2/4] Configuring Watchdog, Safe Mode (SafeBoot) and Crash Auto-Recovery...
 sc.exe failure "%SERVICE_NAME%" reset= 86400 actions= restart/5000/restart/5000/restart/5000
 sc.exe failureflag "%SERVICE_NAME%" 1
+reg add "HKLM\SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\%SERVICE_NAME%" /ve /t REG_SZ /d "Service" /f >nul 2>&1
+reg add "HKLM\SYSTEM\CurrentControlSet\Control\SafeBoot\Network\%SERVICE_NAME%" /ve /t REG_SZ /d "Service" /f >nul 2>&1
 
 echo [3/4] Configuring Database ACL Permissions for UI/Service Concurrency...
 if not exist "%ProgramData%\AppBlocker" mkdir "%ProgramData%\AppBlocker"
-icacls "%ProgramData%\AppBlocker" /grant "*S-1-5-32-545:(OI)(CI)F" /T /Q >nul 2>&1
-icacls "%ProgramData%\AppBlocker" /grant "*S-1-1-0:(OI)(CI)F" /T /Q >nul 2>&1
+icacls "%ProgramData%\AppBlocker" /grant "*S-1-5-32-545:(OI)(CI)M" /T /Q >nul 2>&1
 
 echo [4/4] Starting %SERVICE_NAME%...
 sc.exe start "%SERVICE_NAME%"
 
 echo.
 echo ========================================================
-echo  AppBlocker Background Service updated and active!
+echo  CrackerBlock v2.0 Background Service active!
 echo ========================================================
 pause

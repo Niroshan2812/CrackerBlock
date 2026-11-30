@@ -29,6 +29,22 @@ namespace AppBlocker.UI.Views
                 _isUpdating = false;
             };
 
+            RecoveryNewPinPasswordBox.PasswordChanged += (s, e) =>
+            {
+                if (_isUpdating || DataContext is not LockScreenViewModel vm) return;
+                _isUpdating = true;
+                vm.NewPinAfterRecovery = RecoveryNewPinPasswordBox.Password;
+                _isUpdating = false;
+            };
+
+            RecoveryConfirmPinPasswordBox.PasswordChanged += (s, e) =>
+            {
+                if (_isUpdating || DataContext is not LockScreenViewModel vm) return;
+                _isUpdating = true;
+                vm.ConfirmNewPinAfterRecovery = RecoveryConfirmPinPasswordBox.Password;
+                _isUpdating = false;
+            };
+
             DataContextChanged += OnDataContextChanged;
         }
 
@@ -67,6 +83,24 @@ namespace AppBlocker.UI.Views
                 }
                 _isUpdating = false;
             }
+            else if (e.PropertyName == nameof(LockScreenViewModel.NewPinAfterRecovery))
+            {
+                _isUpdating = true;
+                if (RecoveryNewPinPasswordBox.Password != vm.NewPinAfterRecovery)
+                {
+                    RecoveryNewPinPasswordBox.Password = vm.NewPinAfterRecovery;
+                }
+                _isUpdating = false;
+            }
+            else if (e.PropertyName == nameof(LockScreenViewModel.ConfirmNewPinAfterRecovery))
+            {
+                _isUpdating = true;
+                if (RecoveryConfirmPinPasswordBox.Password != vm.ConfirmNewPinAfterRecovery)
+                {
+                    RecoveryConfirmPinPasswordBox.Password = vm.ConfirmNewPinAfterRecovery;
+                }
+                _isUpdating = false;
+            }
         }
 
         private void UpdateBoxes(LockScreenViewModel vm)
@@ -74,6 +108,8 @@ namespace AppBlocker.UI.Views
             _isUpdating = true;
             MasterPasswordBox.Password = vm.PinInput;
             ConfirmPasswordBox.Password = vm.ConfirmPinInput;
+            RecoveryNewPinPasswordBox.Password = vm.NewPinAfterRecovery;
+            RecoveryConfirmPinPasswordBox.Password = vm.ConfirmNewPinAfterRecovery;
             _isUpdating = false;
         }
     }

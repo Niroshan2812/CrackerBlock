@@ -13,6 +13,8 @@ namespace AppBlocker.Core.IPC
         private readonly string _pipeName;
         private readonly string _serverName;
 
+        public string? SessionToken { get; set; }
+
         public NamedPipeIpcClient(string pipeName = IpcConstants.PipeName, string serverName = ".")
         {
             _pipeName = pipeName;
@@ -32,9 +34,39 @@ namespace AppBlocker.Core.IPC
             }
         }
 
+        public async Task<bool> AuthenticateSessionAsync(string pin, int timeoutMs = IpcConstants.DefaultTimeoutMs)
+        {
+            var response = await SendCommandAsync(IpcConstants.Commands.AuthenticateSession, new AuthenticateSessionDto { Pin = pin }, timeoutMs);
+            if (response.Success && !string.IsNullOrEmpty(response.Payload))
+            {
+                var dto = response.GetPayload<AuthSessionResponseDto>();
+                if (dto != null && !string.IsNullOrWhiteSpace(dto.SessionToken))
+                {
+                    SessionToken = dto.SessionToken;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public async Task RevokeSessionAsync(int timeoutMs = 1500)
+        {
+            var token = SessionToken;
+            SessionToken = null;
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                try
+                {
+                    var req = IpcRequest.Create(IpcConstants.Commands.RevokeSession, null, token);
+                    await SendRequestAsync(req, timeoutMs);
+                }
+                catch { }
+            }
+        }
+
         public async Task<IpcResponse> SendCommandAsync(string command, object? payload = null, int timeoutMs = IpcConstants.DefaultTimeoutMs)
         {
-            var request = IpcRequest.Create(command, payload);
+            var request = IpcRequest.Create(command, payload, SessionToken);
             return await SendRequestAsync(request, timeoutMs);
         }
 

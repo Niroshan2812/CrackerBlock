@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using AppBlocker.Core.Data;
@@ -15,6 +18,7 @@ using Microsoft.Extensions.Logging;
 
 namespace AppBlocker.Service
 {
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public class Worker : BackgroundService
     {
         private readonly ILogger<Worker> _logger;
@@ -27,6 +31,23 @@ namespace AppBlocker.Service
         private readonly FocusSessionService _focusSessionService;
         private readonly SafeChildModeService _safeChildModeService;
         private readonly AppBlocker.Core.Diagnostics.SystemDiagnosticsService _diagnosticsService;
+        private readonly IPinSecurityService _pinSecurityService;
+        private readonly ConcurrentDictionary<string, DateTime> _activeSessions = new();
+        private static readonly HashSet<string> UnauthenticatedAllowedCommands = new(StringComparer.OrdinalIgnoreCase)
+        {
+            IpcConstants.Commands.Ping,
+            IpcConstants.Commands.GetStatus,
+            IpcConstants.Commands.GetTaskManagerState,
+            IpcConstants.Commands.GetBrowserHardeningState,
+            IpcConstants.Commands.GetWatchdogStatus,
+            IpcConstants.Commands.GetFocusSessionStatus,
+            IpcConstants.Commands.GetCustomSchedules,
+            IpcConstants.Commands.GetSafeChildModeState,
+            IpcConstants.Commands.RunDiagnostics,
+            IpcConstants.Commands.AuthenticateSession,
+            IpcConstants.Commands.RevokeSession,
+            IpcConstants.Commands.ResumeBlocking
+        };
         private Process? _watchdogProcess;
         private DateTime _lastWatchdogCheck = DateTime.MinValue;
         private NamedPipeIpcServer? _ipcServer;
@@ -37,9 +58,10 @@ namespace AppBlocker.Service
         private DateTime _lastLogRetentionCheck = DateTime.MinValue;
         private const int LogRetentionDays = 30;
 
-        public Worker(ILogger<Worker> logger)
+        public Worker(ILogger<Worker> logger, IPinSecurityService? pinSecurityService = null)
         {
             _logger = logger;
+            _pinSecurityService = pinSecurityService ?? new PinSecurityService();
             _appLockingEngine = new AppLockingEngine(msg => _logger.LogInformation("{Message}", msg));
             _webFilteringEngine = new WebFilteringEngine(null, msg => _logger.LogInformation("{Message}", msg));
             _httpsProxyEngine = new HttpsProxyFilteringEngine(18888, msg => _logger.LogInformation("{Message}", msg));
@@ -370,12 +392,104 @@ namespace AppBlocker.Service
             await base.StopAsync(cancellationToken);
         }
 
+        private bool IsValidSessionToken(string? token)
+        {
+            if (string.IsNullOrWhiteSpace(token)) return false;
+            if (_activeSessions.TryGetValue(token, out var expiresAt))
+            {
+                if (DateTime.UtcNow < expiresAt)
+                {
+                    return true;
+                }
+                _activeSessions.TryRemove(token, out _);
+            }
+            return false;
+        }
+
         private async Task<IpcResponse> HandleIpcRequestAsync(IpcRequest request)
         {
             _logger.LogInformation("Received IPC command: {Command}", request.Command);
 
+            // Step 2A: Authenticated IPC Session Token verification for mutating commands
+            if (!UnauthenticatedAllowedCommands.Contains(request.Command))
+            {
+                bool hasPin = false;
+                try
+                {
+                    hasPin = await _pinSecurityService.HasMasterPinAsync();
+                }
+                catch { }
+
+                if (hasPin && !IsValidSessionToken(request.SessionToken))
+                {
+                    _logger.LogWarning("Rejected unauthorized mutating IPC command: {Command}", request.Command);
+                    try
+                    {
+                        await using var auditDb = AppBlockerDbContext.CreateContext();
+                        auditDb.Logs.Add(new SystemLog
+                        {
+                            Timestamp = DateTime.UtcNow,
+                            EventType = "Unauthorized IPC Blocked",
+                            Description = $"Blocked unauthenticated IPC command '{request.Command}'."
+                        });
+                        await auditDb.SaveChangesAsync();
+                    }
+                    catch { }
+
+                    return IpcResponse.Error(request.Id, "Unauthorized: Valid Master PIN session token is required.");
+                }
+            }
+
             switch (request.Command)
             {
+                case IpcConstants.Commands.AuthenticateSession:
+                {
+                    var authDto = request.GetPayload<AuthenticateSessionDto>();
+                    if (authDto == null || string.IsNullOrWhiteSpace(authDto.Pin))
+                    {
+                        return IpcResponse.Error(request.Id, "PIN is required to authenticate IPC session.");
+                    }
+
+                    // Verify PIN hash against database without writing duplicate login audit entries
+                    bool isValid = false;
+                    try
+                    {
+                        await using var db = AppBlockerDbContext.CreateContext();
+                        var user = await db.Users.FirstOrDefaultAsync();
+                        if (user != null)
+                        {
+                            isValid = _pinSecurityService.VerifyPin(authDto.Pin, user.PinHash) ||
+                                      (!string.IsNullOrWhiteSpace(user.RecoveryKeyHash) && PinSecurityService.VerifyRecoveryKey(authDto.Pin, user.RecoveryKeyHash));
+                        }
+                    }
+                    catch { }
+
+                    if (!isValid)
+                    {
+                        return IpcResponse.Error(request.Id, "Authentication failed: Invalid Master PIN.");
+                    }
+
+                    var tokenBytes = RandomNumberGenerator.GetBytes(32);
+                    var token = Convert.ToHexString(tokenBytes);
+                    var expires = DateTime.UtcNow.AddHours(12);
+                    _activeSessions[token] = expires;
+
+                    return IpcResponse.Ok(request.Id, "IPC session authenticated.", new AuthSessionResponseDto
+                    {
+                        SessionToken = token,
+                        ExpiresAtUtc = expires
+                    });
+                }
+
+                case IpcConstants.Commands.RevokeSession:
+                {
+                    if (!string.IsNullOrWhiteSpace(request.SessionToken))
+                    {
+                        _activeSessions.TryRemove(request.SessionToken, out _);
+                    }
+                    return IpcResponse.Ok(request.Id, "IPC session revoked.");
+                }
+
                 case IpcConstants.Commands.Ping:
                     return IpcResponse.Ok(request.Id, "Pong", new { Timestamp = DateTime.UtcNow });
 

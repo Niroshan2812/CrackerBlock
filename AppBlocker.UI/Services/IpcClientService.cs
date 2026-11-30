@@ -18,6 +18,16 @@ namespace AppBlocker.UI.Services
             return await _client.IsServiceRunningAsync(timeoutMs: 1500);
         }
 
+        public async Task<bool> AuthenticateSessionAsync(string pin)
+        {
+            return await _client.AuthenticateSessionAsync(pin);
+        }
+
+        public async Task RevokeSessionAsync()
+        {
+            await _client.RevokeSessionAsync();
+        }
+
         public async Task<ServiceStatusDto?> GetStatusAsync()
         {
             return await _client.GetStatusAsync();

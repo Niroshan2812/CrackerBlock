@@ -294,6 +294,7 @@ namespace AppBlocker.Core.Security
             return (incognitoDisabled, dohDisabled, firefoxProxyLocked);
         }
 
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
         private static void ApplyFirefoxPolicies(RegistryKey rootKey, bool disableIncognito, bool disableDoh, bool lockFirefoxProxy)
         {
             using var firefoxKey = rootKey.CreateSubKey(@"Software\Policies\Mozilla\Firefox", writable: true);
@@ -344,6 +345,7 @@ namespace AppBlocker.Core.Security
             }
         }
 
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
         private static void RemoveFirefoxPolicies(RegistryKey rootKey)
         {
             try
@@ -360,6 +362,7 @@ namespace AppBlocker.Core.Security
             catch { }
         }
 
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
         private static void ApplyPoliciesToKey(RegistryKey key, bool isEdge, bool disableIncognito, bool disableDnsOverHttps)
         {
             if (disableIncognito)
@@ -392,6 +395,7 @@ namespace AppBlocker.Core.Security
             }
         }
 
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
         private static void RemovePoliciesFromKey(RegistryKey key, bool isEdge)
         {
             try { key.DeleteValue(isEdge ? "InPrivateModeAvailability" : "IncognitoModeAvailability", false); } catch { }
