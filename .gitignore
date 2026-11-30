@@ -20,6 +20,7 @@ TestResults/
 *.coverage
 *.coveragexml
 Release_v1.0/
+Release_v2.0/
 
 ## SQLite temporary and database files
 *.db
