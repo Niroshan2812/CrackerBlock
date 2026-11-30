@@ -130,6 +130,9 @@ namespace AppBlocker.Tests
 
             using var client = new LicenseServerClient(new LicenseServerConfig { BuyWebsiteUrl = "https://crackerblock.com/buy" });
             Assert.Equal("https://crackerblock.com/buy?device=ABCD-1234", client.BuildCheckoutUrl("ABCD-1234"));
+            Assert.Equal("Lifetime · 1 PC", TrialLicenseService.FormatFriendlyPlanName("lifetime_1pc", isSinhala: false));
+            Assert.Equal("Family Lifetime · 3 PCs", TrialLicenseService.FormatFriendlyPlanName("family_3pc", isSinhala: false));
+            Assert.Contains("පවුලේ", TrialLicenseService.FormatFriendlyPlanName("family_3pc", isSinhala: true));
         }
 
         [Fact]

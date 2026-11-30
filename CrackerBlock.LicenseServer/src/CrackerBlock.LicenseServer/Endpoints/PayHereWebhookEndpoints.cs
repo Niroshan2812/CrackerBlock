@@ -25,8 +25,18 @@ public static class PayHereWebhookEndpoints
             }
 
             var form = await ctx.Request.ReadFormAsync();
-            var (accepted, reason, _) = await payHere.ProcessWebhookAsync(form);
-            return accepted ? Results.Ok(new { status = "ok", reason }) : Results.BadRequest(new { status = "rejected", reason });
+            var (accepted, reason, keyPrefix, sandboxIssuedKey) = await payHere.ProcessWebhookAsync(form);
+            if (!accepted)
+            {
+                return Results.BadRequest(new { status = "rejected", reason });
+            }
+
+            if (!string.IsNullOrWhiteSpace(sandboxIssuedKey))
+            {
+                return Results.Ok(new { status = "ok", reason, keyPrefix, sandboxIssuedKey });
+            }
+
+            return Results.Ok(new { status = "ok", reason });
         });
     }
 }

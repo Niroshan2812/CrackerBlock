@@ -184,7 +184,8 @@ namespace AppBlocker.Core.Security
 
             if (status == TrialStatus.Activated)
             {
-                var planSuffix = string.IsNullOrWhiteSpace(_info.PlanCode) ? string.Empty : $" ({_info.PlanCode})";
+                var friendlyPlan = FormatFriendlyPlanName(_info.PlanCode, isSinhala);
+                var planSuffix = string.IsNullOrWhiteSpace(friendlyPlan) ? string.Empty : $" ({friendlyPlan})";
                 return isSinhala ? $"පූර්ණ බලපත්‍රය සක්‍රීයයි{planSuffix}" : $"Full License Active{planSuffix}";
             }
 
@@ -220,6 +221,20 @@ namespace AppBlocker.Core.Security
                     ? $"පැය {hours}, මිනිත්තු {minutes} ඉතිරිව ඇත"
                     : $"{hours}h {minutes}m remaining";
             }
+        }
+
+        public static string FormatFriendlyPlanName(string? planCode, bool isSinhala)
+        {
+            if (string.IsNullOrWhiteSpace(planCode)) return string.Empty;
+
+            return planCode.Trim().ToLowerInvariant() switch
+            {
+                "yearly_1pc"          => isSinhala ? "වසර 1 · 1 PC" : "1-Year · 1 PC",
+                "lifetime_launch_1pc" => isSinhala ? "ජීවිත කාලීන · 1 PC" : "Lifetime Founder · 1 PC",
+                "lifetime_1pc"        => isSinhala ? "ජීවිත කාලීන · 1 PC" : "Lifetime · 1 PC",
+                "family_3pc"          => isSinhala ? "පවුලේ ජීවිත කාලීන · 3 PCs" : "Family Lifetime · 3 PCs",
+                _                     => planCode.Trim()
+            };
         }
 
         public bool TryActivate(string activationKey, out string message)

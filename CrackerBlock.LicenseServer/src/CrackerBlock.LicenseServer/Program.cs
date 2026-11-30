@@ -32,9 +32,12 @@ builder.Services.AddSingleton<PayHereService>();
 
 builder.Services.AddCors(cors =>
 {
+    var origins = options.AllowedWebsiteOrigin
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
     cors.AddPolicy("WebsiteOnly", policy =>
     {
-        policy.WithOrigins(options.AllowedWebsiteOrigin)
+        policy.WithOrigins(origins)
               .WithMethods("POST")
               .WithHeaders("Content-Type");
     });

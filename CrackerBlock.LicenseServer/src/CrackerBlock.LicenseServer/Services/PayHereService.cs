@@ -64,7 +64,7 @@ public sealed class PayHereService
             CheckoutUrl: checkoutUrl);
     }
 
-    public async Task<(bool Accepted, string Reason, string? IssuedKeyPrefix)> ProcessWebhookAsync(IFormCollection form)
+    public async Task<(bool Accepted, string Reason, string? IssuedKeyPrefix, string? SandboxIssuedKey)> ProcessWebhookAsync(IFormCollection form)
     {
         var merchantId = form["merchant_id"].ToString().Trim();
         var orderId = form["order_id"].ToString().Trim();
@@ -83,13 +83,13 @@ public sealed class PayHereService
         if (string.IsNullOrWhiteSpace(merchantId) || string.IsNullOrWhiteSpace(orderId) ||
             string.IsNullOrWhiteSpace(paymentId) || string.IsNullOrWhiteSpace(md5Sig))
         {
-            return (false, "Missing required PayHere webhook fields.", null);
+            return (false, "Missing required PayHere webhook fields.", null, null);
         }
 
         if (!string.Equals(merchantId, _options.PayHereMerchantId, StringComparison.Ordinal))
         {
             _logger.LogWarning("[PayHere] Rejected webhook with mismatched merchant_id.");
-            return (false, "Merchant ID mismatch.", null);
+            return (false, "Merchant ID mismatch.", null, null);
         }
 
         // Verify official PayHere md5sig using constant-time comparison
@@ -99,13 +99,13 @@ public sealed class PayHereService
                 Encoding.ASCII.GetBytes(md5Sig.ToUpperInvariant())))
         {
             _logger.LogWarning("[PayHere] Rejected webhook with invalid md5sig for order {OrderId}.", orderId);
-            return (false, "Invalid PayHere signature.", null);
+            return (false, "Invalid PayHere signature.", null, null);
         }
 
         if (!int.TryParse(statusCodeStr, out var statusCode) ||
             !decimal.TryParse(payHereAmount, NumberStyles.Number, CultureInfo.InvariantCulture, out var paidAmount))
         {
-            return (false, "Invalid amount or status_code.", null);
+            return (false, "Invalid amount or status_code.", null, null);
         }
 
         // Idempotency check: never issue duplicate keys on PayHere webhook retries
@@ -113,7 +113,7 @@ public sealed class PayHereService
         if (existing != null)
         {
             _logger.LogInformation("[PayHere] Duplicate webhook ignored for payment_id {PaymentId}.", paymentId);
-            return (true, "Duplicate payment already processed.", null);
+            return (true, "Duplicate payment already processed.", null, null);
         }
 
         // Resolve plan from custom_1 or order_id prefix (CB-<planCode>-<hex>)
@@ -125,20 +125,20 @@ public sealed class PayHereService
         {
             _repo.RecordPaymentIdempotent(new PaymentRecord(
                 Guid.NewGuid().ToString("N"), paymentId, orderId, planCode, paidAmount, payHereCurrency, statusCode, customerEmail, null, DateTime.UtcNow));
-            return (true, $"Non-success payment status ({statusCode}) recorded.", null);
+            return (true, $"Non-success payment status ({statusCode}) recorded.", null, null);
         }
 
         if (plan == null)
         {
             _logger.LogError("[PayHere] Paid order {OrderId} referenced unknown plan '{PlanCode}'.", orderId, planCode);
-            return (false, $"Unknown plan '{planCode}'.", null);
+            return (false, $"Unknown plan '{planCode}'.", null, null);
         }
 
         if (!string.Equals(payHereCurrency, "LKR", StringComparison.OrdinalIgnoreCase) || paidAmount < plan.PriceLkr)
         {
             _logger.LogWarning("[PayHere] Underpaid or wrong currency for order {OrderId}: {Amount} {Currency} (expected {Expected} LKR).",
                 orderId, paidAmount, payHereCurrency, plan.PriceLkr);
-            return (false, "Payment amount or currency mismatch.", null);
+            return (false, "Payment amount or currency mismatch.", null, null);
         }
 
         var issued = _engine.IssueLicense(new AdminCreateLicenseRequest(
@@ -161,7 +161,10 @@ public sealed class PayHereService
         await _emailService.SendLicenseIssuedEmailAsync(customerEmail, issued.LicenseKey, plan.Name, issued.ExpiresAtUtc, issued.MaxDevices);
         _logger.LogInformation("[PayHere] Issued license {Prefix} for order {OrderId} (LKR {Amount}).", issued.KeyPrefix, orderId, paidAmount);
 
-        return (true, "License issued and delivered.", issued.KeyPrefix);
+        // In Sandbox testing mode only, return the issued key to allow end-to-end validation without SMTP.
+        // In Live production mode (PayHereSandbox == false), never expose plaintext keys in webhook HTTP responses.
+        var sandboxKey = _options.PayHereSandbox ? issued.LicenseKey : null;
+        return (true, "License issued and delivered.", issued.KeyPrefix, sandboxKey);
     }
 
     public static string ComputeCheckoutHash(string merchantId, string orderId, string amountFormatted, string currency, string merchantSecret)

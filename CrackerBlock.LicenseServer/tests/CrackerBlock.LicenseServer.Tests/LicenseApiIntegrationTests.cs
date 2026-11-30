@@ -191,10 +191,14 @@ public class LicenseApiIntegrationTests : IDisposable
 
         var validResp = await _client.PostAsync($"/wh/{TestWebhookSlug}/payhere", new FormUrlEncodedContent(forgedForm));
         validResp.EnsureSuccessStatusCode();
+        var validBody = await validResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.StartsWith("CB-", validBody.GetProperty("sandboxIssuedKey").GetString());
 
         // 5. Duplicate PayHere retry is accepted idempotently WITHOUT creating a second license/payment
         var retryResp = await _client.PostAsync($"/wh/{TestWebhookSlug}/payhere", new FormUrlEncodedContent(forgedForm));
         retryResp.EnsureSuccessStatusCode();
+        var retryBody = await retryResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(retryBody.TryGetProperty("sandboxIssuedKey", out _));
 
         var stats = await _client.GetFromJsonAsync<AdminStatsResponse>("/admin/stats");
         Assert.NotNull(stats);
