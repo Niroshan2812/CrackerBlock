@@ -325,7 +325,7 @@ namespace AppBlocker.UI.ViewModels
         }
 
         [RelayCommand]
-        public void ActivateLicense()
+        public async Task ActivateLicenseAsync()
         {
             if (string.IsNullOrWhiteSpace(ActivationKeyInput))
             {
@@ -336,12 +336,13 @@ namespace AppBlocker.UI.ViewModels
                 return;
             }
 
-            if (TrialLicenseService.Instance.TryActivate(ActivationKeyInput, out var msg))
+            var (ok, msg) = await TrialLicenseService.Instance.ActivateOnlineAsync(ActivationKeyInput);
+            if (ok)
             {
                 IsActivationSuccess = true;
                 ActivationMessage = LocalizationManager.Instance.IsSinhala
                     ? "බලපත්‍රය සාර්ථකව සක්‍රිය කරන ලදී! සියලු සීමා ඉවත් කර ඇත."
-                    : "License activated successfully! All restrictions lifted.";
+                    : msg;
                 UpdateTrialState();
             }
             else
@@ -349,8 +350,24 @@ namespace AppBlocker.UI.ViewModels
                 IsActivationSuccess = false;
                 ActivationMessage = LocalizationManager.Instance.IsSinhala
                     ? "අවලංගු බලපත්‍ර යතුරකි. කරුණාකර නැවත පරීක්ෂා කරන්න."
-                    : "Invalid activation key. Please verify and try again.";
+                    : msg;
             }
+        }
+
+        [RelayCommand]
+        public void OpenBuyWebsite()
+        {
+            try
+            {
+                using var client = new LicenseServerClient();
+                var url = client.BuildCheckoutUrl(MachineId);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = url,
+                    UseShellExecute = true
+                });
+            }
+            catch { }
         }
 
         [RelayCommand]

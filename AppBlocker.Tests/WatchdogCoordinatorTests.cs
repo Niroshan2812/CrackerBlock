@@ -11,6 +11,15 @@ namespace AppBlocker.Tests
         [Fact]
         public void CleanShutdownEvent_SignalsAndResetsCorrectly()
         {
+            // When the LocalSystem AppBlocker.Service is actively running on this PC,
+            // its hardened DACL intentionally blocks non-elevated processes from spoofing CleanShutdown.
+            if (WatchdogCoordinator.IsServiceProcessRunning())
+            {
+                WatchdogCoordinator.SignalCleanShutdown();
+                Assert.False(WatchdogCoordinator.IsCleanShutdownSignaled());
+                return;
+            }
+
             // 1. Reset event
             WatchdogCoordinator.ResetCleanShutdown();
             Assert.False(WatchdogCoordinator.IsCleanShutdownSignaled());
@@ -56,6 +65,16 @@ namespace AppBlocker.Tests
         [Fact]
         public void Watchdog_CliFlags_SignalShutdown_ExecutesSuccessfully()
         {
+            if (WatchdogCoordinator.IsServiceProcessRunning())
+            {
+                // Do not disrupt an actively protecting LocalSystem service on the host;
+                // verify CLI exits cleanly while hardened DACL protects the kernel event.
+                int liveExitCode = AppBlocker.Watchdog.Program.Main(new[] { "--signal-shutdown" });
+                Assert.Equal(0, liveExitCode);
+                Assert.False(WatchdogCoordinator.IsCleanShutdownSignaled());
+                return;
+            }
+
             WatchdogCoordinator.ResetCleanShutdown();
             Assert.False(WatchdogCoordinator.IsCleanShutdownSignaled());
 

@@ -265,13 +265,72 @@ namespace AppBlocker.Service
             }
         }
 
+        private async Task RunLicenseHeartbeatLoopAsync(CancellationToken stoppingToken)
+        {
+            try
+            {
+                // Delay initial sync 60 seconds so Windows boot / service start stays fast
+                await Task.Delay(TimeSpan.FromSeconds(60), stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                try
+                {
+                    var (synced, status, message) = await TrialLicenseService.Instance.SyncHeartbeatAsync(ct: stoppingToken);
+                    if (synced)
+                    {
+                        _logger.LogInformation("[LicenseSync] Heartbeat completed: Status={Status} ({Message})", status, message);
+                        if (string.Equals(status, "REVOKED", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(status, "EXPIRED", StringComparison.OrdinalIgnoreCase))
+                        {
+                            try
+                            {
+                                await using var db = AppBlockerDbContext.CreateContext();
+                                db.Logs.Add(new SystemLog
+                                {
+                                    Timestamp = DateTime.UtcNow,
+                                    EventType = $"License {status}",
+                                    Description = $"Background license sync reported status '{status}': {message}"
+                                });
+                                await db.SaveChangesAsync(stoppingToken);
+                            }
+                            catch { }
+                        }
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "[LicenseSync] Offline grace continues; heartbeat skipped.");
+                }
+
+                try
+                {
+                    await Task.Delay(TimeSpan.FromHours(24), stoppingToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        }
+
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             await InitializeEnforcementEnginesAsync(stoppingToken);
             _logger.LogInformation("AppBlocker Service Worker loop is running with 1.5s process polling and 300ms Watchdog guard.");
 
-            // Launch decoupled 300ms Watchdog guard loop to minimize dual-process kill race window
+            // Launch decoupled 300ms Watchdog guard loop and 24-hour background license heartbeat sync
             _ = RunWatchdogGuardLoopAsync(stoppingToken);
+            _ = RunLicenseHeartbeatLoopAsync(stoppingToken);
 
             while (!stoppingToken.IsCancellationRequested)
             {

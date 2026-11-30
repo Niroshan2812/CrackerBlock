@@ -66,5 +66,70 @@ namespace AppBlocker.Tests
             Assert.StartsWith("CB-", key);
             Assert.Equal(12, key.Length); // CB-XXXX-XXXX
         }
+
+        [Fact]
+        public void HardwareFingerprintService_GeneratesSegmentedFpV2_AndSupports3Of5FuzzyMatch()
+        {
+            var fp = HardwareFingerprintService.GetDeviceFingerprint();
+            Assert.StartsWith("fp_v2:", fp);
+            var segments = fp.Substring(6).Split('.');
+            Assert.Equal(5, segments.Length);
+            Assert.All(segments, s => Assert.Equal(8, s.Length));
+
+            var baseFp = "fp_v2:aaaa1111.bbbb2222.cccc3333.dddd4444.eeee5555";
+            var upgradedSsd = "fp_v2:aaaa1111.bbbb2222.cccc3333.99999999.88888888";
+            var differentPc = "fp_v2:aaaa1111.bbbb2222.77777777.99999999.88888888";
+
+            Assert.True(HardwareFingerprintService.IsFuzzyMatch(baseFp, upgradedSsd));
+            Assert.False(HardwareFingerprintService.IsFuzzyMatch(baseFp, differentPc));
+        }
+
+        [Fact]
+        public void LicenseServerClient_VerifiesEd25519SignedLease_AndRejectsTamperingOrNonceMismatch()
+        {
+            // Generate fresh Ed25519 keypair using BouncyCastle (matching CrackerBlock.LicenseServer)
+            var gen = new Org.BouncyCastle.Crypto.Generators.Ed25519KeyPairGenerator();
+            gen.Init(new Org.BouncyCastle.Crypto.Parameters.Ed25519KeyGenerationParameters(new Org.BouncyCastle.Security.SecureRandom()));
+            var pair = gen.GenerateKeyPair();
+            var privKey = (Org.BouncyCastle.Crypto.Parameters.Ed25519PrivateKeyParameters)pair.Private;
+            var pubB64 = Convert.ToBase64String(((Org.BouncyCastle.Crypto.Parameters.Ed25519PublicKeyParameters)pair.Public).GetEncoded());
+
+            var lease = new SignedLeasePayload
+            {
+                Valid = true,
+                Status = "ACTIVE",
+                Message = "Verified",
+                PlanCode = "lifetime_1pc",
+                Fingerprint = HardwareFingerprintService.GetDeviceFingerprint(),
+                IssuedAtUtc = DateTime.UtcNow,
+                LeaseUntilUtc = DateTime.UtcNow.AddDays(14),
+                MaxDevices = 1,
+                ActiveDevices = 1,
+                Nonce = "test-nonce-777"
+            };
+
+            var canonicalJson = System.Text.Json.JsonSerializer.Serialize(lease, new System.Text.Json.JsonSerializerOptions
+            {
+                PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+            });
+            var bytes = System.Text.Encoding.UTF8.GetBytes($"cb-lease-v1:{canonicalJson}");
+
+            var signer = new Org.BouncyCastle.Crypto.Signers.Ed25519Signer();
+            signer.Init(true, privKey);
+            signer.BlockUpdate(bytes, 0, bytes.Length);
+            var sigB64 = Convert.ToBase64String(signer.GenerateSignature());
+
+            var env = new SignedLeaseEnvelope { Lease = lease, SignatureBase64 = sigB64, Algorithm = "Ed25519" };
+
+            Assert.True(LicenseServerClient.VerifySignedLease(env, pubB64, "test-nonce-777"));
+            Assert.False(LicenseServerClient.VerifySignedLease(env, pubB64, "wrong-nonce"));
+
+            // Tampering with plan code must fail verification
+            env.Lease.PlanCode = "family_3pc";
+            Assert.False(LicenseServerClient.VerifySignedLease(env, pubB64, "test-nonce-777"));
+
+            using var client = new LicenseServerClient(new LicenseServerConfig { BuyWebsiteUrl = "https://crackerblock.com/buy" });
+            Assert.Equal("https://crackerblock.com/buy?device=ABCD-1234", client.BuildCheckoutUrl("ABCD-1234"));
+        }
     }
 }

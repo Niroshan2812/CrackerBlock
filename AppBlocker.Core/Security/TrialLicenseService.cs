@@ -12,7 +12,8 @@ namespace AppBlocker.Core.Security
         Active = 0,
         Expired = 1,
         ClockTampered = 2,
-        Activated = 3
+        Activated = 3,
+        Revoked = 4
     }
 
     public class TrialLicenseInfo
@@ -22,8 +23,14 @@ namespace AppBlocker.Core.Security
         public DateTime ExpirationDateUtc { get; set; }
         public DateTime LastSeenUtc { get; set; }
         public bool IsActivated { get; set; }
+        public bool IsRevoked { get; set; }
         public string? ActivationKey { get; set; }
+        public string? PlanCode { get; set; }
         public string MachineId { get; set; } = string.Empty;
+        public string HardwareFingerprint { get; set; } = string.Empty;
+        public DateTime? LeaseUntilUtc { get; set; }
+        public DateTime? LastHeartbeatUtc { get; set; }
+        public SignedLeaseEnvelope? CachedSignedLease { get; set; }
         public string Signature { get; set; } = string.Empty;
     }
 
@@ -77,8 +84,11 @@ namespace AppBlocker.Core.Security
         public TrialStatus Status => GetCurrentStatus();
 
         public bool IsTrialActive => Status == TrialStatus.Active || Status == TrialStatus.Activated;
-        public bool IsTrialExpired => Status == TrialStatus.Expired || Status == TrialStatus.ClockTampered;
-        public bool IsActivated => _info.IsActivated;
+        public bool IsTrialExpired => Status == TrialStatus.Expired || Status == TrialStatus.ClockTampered || Status == TrialStatus.Revoked;
+        public bool IsActivated => _info.IsActivated && !_info.IsRevoked;
+        public string HardwareFingerprint => string.IsNullOrWhiteSpace(_info.HardwareFingerprint)
+            ? HardwareFingerprintService.GetDeviceFingerprint()
+            : _info.HardwareFingerprint;
 
         public TimeSpan RemainingTime
         {
@@ -99,9 +109,9 @@ namespace AppBlocker.Core.Security
         {
             lock (_lock)
             {
-                if (_info.IsActivated)
+                if (_info.IsRevoked)
                 {
-                    return TrialStatus.Activated;
+                    return TrialStatus.Revoked;
                 }
 
                 var now = DateTime.UtcNow;
@@ -112,7 +122,46 @@ namespace AppBlocker.Core.Security
                     return TrialStatus.ClockTampered;
                 }
 
-                // Anti-tamper 2: Expiration check (3 days passed)
+                if (_info.IsActivated)
+                {
+                    // If activated via online License Server Ed25519 lease, enforce hardware fuzzy match, term expiry & 14-day offline lease grace
+                    if (_info.CachedSignedLease != null)
+                    {
+                        var cfg = LicenseServerConfig.LoadDefault();
+                        if (!string.IsNullOrWhiteSpace(cfg.PinnedPublicKeyBase64) &&
+                            !LicenseServerClient.VerifySignedLease(_info.CachedSignedLease, cfg.PinnedPublicKeyBase64))
+                        {
+                            return TrialStatus.Revoked;
+                        }
+
+                        var currentFp = HardwareFingerprintService.GetDeviceFingerprint();
+                        if (!string.IsNullOrWhiteSpace(_info.CachedSignedLease.Lease.Fingerprint) &&
+                            !HardwareFingerprintService.IsFuzzyMatch(_info.CachedSignedLease.Lease.Fingerprint, currentFp))
+                        {
+                            return TrialStatus.Expired;
+                        }
+
+                        if (_info.CachedSignedLease.Lease.ExpiresAtUtc.HasValue && now >= _info.CachedSignedLease.Lease.ExpiresAtUtc.Value)
+                        {
+                            return TrialStatus.Expired;
+                        }
+
+                        if (_info.LeaseUntilUtc.HasValue && now >= _info.LeaseUntilUtc.Value)
+                        {
+                            return TrialStatus.Expired;
+                        }
+                    }
+
+                    if (now > _info.LastSeenUtc)
+                    {
+                        _info.LastSeenUtc = now;
+                        SaveLicenseToDiskAndRegistry();
+                    }
+
+                    return TrialStatus.Activated;
+                }
+
+                // Anti-tamper 2: Trial expiration check
                 if (now >= _info.ExpirationDateUtc)
                 {
                     return TrialStatus.Expired;
@@ -135,7 +184,13 @@ namespace AppBlocker.Core.Security
 
             if (status == TrialStatus.Activated)
             {
-                return isSinhala ? "පූර්ණ බලපත්‍රය සක්‍රීයයි" : "Full License Active";
+                var planSuffix = string.IsNullOrWhiteSpace(_info.PlanCode) ? string.Empty : $" ({_info.PlanCode})";
+                return isSinhala ? $"පූර්ණ බලපත්‍රය සක්‍රීයයි{planSuffix}" : $"Full License Active{planSuffix}";
+            }
+
+            if (status == TrialStatus.Revoked)
+            {
+                return isSinhala ? "බලපත්‍රය අවලංගු කර ඇත" : "License Revoked";
             }
 
             if (status == TrialStatus.ClockTampered)
@@ -231,10 +286,233 @@ namespace AppBlocker.Core.Security
             }
         }
 
+        public async System.Threading.Tasks.Task<(bool Success, string Message)> ActivateOnlineAsync(
+            string activationKey,
+            LicenseServerClient? customClient = null,
+            System.Threading.CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(activationKey))
+            {
+                return (false, "Activation key cannot be empty.");
+            }
+
+            var cleanKey = activationKey.Trim().ToUpperInvariant();
+            var client = customClient ?? new LicenseServerClient();
+            var shouldDispose = customClient == null;
+
+            try
+            {
+                if (client.Config.IsOnlineSyncConfigured)
+                {
+                    var fp = HardwareFingerprintService.GetDeviceFingerprint();
+                    var result = await client.ActivateAsync(cleanKey, fp, Environment.MachineName, ct);
+
+                    if (result.NetworkSucceeded)
+                    {
+                        if (!result.SignatureVerified || result.Envelope == null)
+                        {
+                            return (false, string.IsNullOrWhiteSpace(result.ErrorMessage)
+                                ? "Failed to verify license server cryptographic signature."
+                                : result.ErrorMessage);
+                        }
+
+                        var lease = result.Envelope.Lease;
+                        if (lease.Valid)
+                        {
+                            ApplySignedOnlineLease(cleanKey, fp, result.Envelope);
+                            return (true, string.IsNullOrWhiteSpace(lease.Message)
+                                ? $"Full license activated ({lease.PlanCode})!"
+                                : lease.Message);
+                        }
+
+                        return (false, string.IsNullOrWhiteSpace(lease.Message)
+                            ? $"Activation denied ({lease.Status})."
+                            : lease.Message);
+                    }
+                }
+            }
+            finally
+            {
+                if (shouldDispose) client.Dispose();
+            }
+
+            // Fallback to local evaluation/machine-bound offline keys when online server is unconfigured or offline
+            var ok = TryActivate(cleanKey, out var msg);
+            return (ok, msg);
+        }
+
+        public async System.Threading.Tasks.Task<(bool Synced, string Status, string Message)> SyncHeartbeatAsync(
+            LicenseServerClient? customClient = null,
+            System.Threading.CancellationToken ct = default)
+        {
+            string? key;
+            bool hasSignedLease;
+            lock (_lock)
+            {
+                key = _info.ActivationKey;
+                hasSignedLease = _info.CachedSignedLease != null;
+            }
+
+            if (string.IsNullOrWhiteSpace(key) || !hasSignedLease)
+            {
+                return (false, "SKIPPED", "No online-activated license present.");
+            }
+
+            var client = customClient ?? new LicenseServerClient();
+            var shouldDispose = customClient == null;
+
+            try
+            {
+                if (!client.Config.IsOnlineSyncConfigured)
+                {
+                    return (false, "OFFLINE_MODE", "License server not configured.");
+                }
+
+                var fp = HardwareFingerprintService.GetDeviceFingerprint();
+                var result = await client.HeartbeatAsync(key, fp, "2.0.0", ct);
+
+                if (!result.NetworkSucceeded)
+                {
+                    return (false, "OFFLINE_GRACE", $"Offline grace active: {result.ErrorMessage}");
+                }
+
+                if (!result.SignatureVerified || result.Envelope == null)
+                {
+                    return (false, "SIGNATURE_INVALID", result.ErrorMessage);
+                }
+
+                var lease = result.Envelope.Lease;
+                if (lease.Valid)
+                {
+                    ApplySignedOnlineLease(key, fp, result.Envelope);
+                    return (true, "ACTIVE", lease.Message);
+                }
+
+                if (string.Equals(lease.Status, "REVOKED", StringComparison.OrdinalIgnoreCase))
+                {
+                    lock (_lock)
+                    {
+                        _info.IsRevoked = true;
+                        _info.IsActivated = false;
+                        _info.CachedSignedLease = result.Envelope;
+                        _info.LastHeartbeatUtc = DateTime.UtcNow;
+                        _info.Signature = ComputeSignature(_info.InstallDateUtc, _info.ExpirationDateUtc, _info.TrialDays, _info.IsActivated, _info.MachineId);
+                        SaveLicenseToDiskAndRegistry();
+                    }
+                    return (true, "REVOKED", lease.Message);
+                }
+
+                if (string.Equals(lease.Status, "EXPIRED", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(lease.Status, "FINGERPRINT_MISMATCH", StringComparison.OrdinalIgnoreCase))
+                {
+                    lock (_lock)
+                    {
+                        _info.IsActivated = false;
+                        _info.CachedSignedLease = result.Envelope;
+                        _info.LastHeartbeatUtc = DateTime.UtcNow;
+                        _info.Signature = ComputeSignature(_info.InstallDateUtc, _info.ExpirationDateUtc, _info.TrialDays, _info.IsActivated, _info.MachineId);
+                        SaveLicenseToDiskAndRegistry();
+                    }
+                    return (true, lease.Status, lease.Message);
+                }
+
+                return (false, lease.Status, lease.Message);
+            }
+            finally
+            {
+                if (shouldDispose) client.Dispose();
+            }
+        }
+
+        public async System.Threading.Tasks.Task<(bool Success, string Message)> DeactivateOnlineAsync(
+            LicenseServerClient? customClient = null,
+            System.Threading.CancellationToken ct = default)
+        {
+            string? key;
+            lock (_lock)
+            {
+                key = _info.ActivationKey;
+            }
+
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                return (false, "No active license key on this device.");
+            }
+
+            var client = customClient ?? new LicenseServerClient();
+            var shouldDispose = customClient == null;
+
+            try
+            {
+                if (client.Config.IsOnlineSyncConfigured)
+                {
+                    var fp = HardwareFingerprintService.GetDeviceFingerprint();
+                    var result = await client.DeactivateAsync(key, fp, ct);
+                    if (!result.NetworkSucceeded)
+                    {
+                        return (false, $"Cannot reach license server to release device slot: {result.ErrorMessage}");
+                    }
+
+                    if (!result.SignatureVerified || result.Envelope == null)
+                    {
+                        return (false, "Failed to verify license server deactivation response.");
+                    }
+
+                    if (!string.Equals(result.Envelope.Lease.Status, "DEACTIVATED", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return (false, result.Envelope.Lease.Message);
+                    }
+                }
+
+                lock (_lock)
+                {
+                    _info.IsActivated = false;
+                    _info.IsRevoked = false;
+                    _info.ActivationKey = null;
+                    _info.PlanCode = null;
+                    _info.CachedSignedLease = null;
+                    _info.LeaseUntilUtc = null;
+                    _info.Signature = ComputeSignature(_info.InstallDateUtc, _info.ExpirationDateUtc, _info.TrialDays, _info.IsActivated, _info.MachineId);
+                    SaveLicenseToDiskAndRegistry();
+                }
+
+                return (true, "Device deactivated! You can now activate your license key on another PC.");
+            }
+            finally
+            {
+                if (shouldDispose) client.Dispose();
+            }
+        }
+
+        private void ApplySignedOnlineLease(string key, string fingerprint, SignedLeaseEnvelope envelope)
+        {
+            lock (_lock)
+            {
+                var now = DateTime.UtcNow;
+                _info.IsActivated = true;
+                _info.IsRevoked = false;
+                _info.ActivationKey = key;
+                _info.PlanCode = envelope.Lease.PlanCode;
+                _info.HardwareFingerprint = fingerprint;
+                _info.LeaseUntilUtc = envelope.Lease.LeaseUntilUtc ?? now.AddDays(14);
+                _info.LastHeartbeatUtc = now;
+                _info.LastSeenUtc = now;
+                _info.CachedSignedLease = envelope;
+                if (envelope.Lease.ExpiresAtUtc.HasValue)
+                {
+                    _info.ExpirationDateUtc = envelope.Lease.ExpiresAtUtc.Value;
+                }
+                _info.Signature = ComputeSignature(_info.InstallDateUtc, _info.ExpirationDateUtc, _info.TrialDays, _info.IsActivated, _info.MachineId);
+                SaveLicenseToDiskAndRegistry();
+            }
+        }
+
         private void ApplyActivation(string key)
         {
             _info.IsActivated = true;
+            _info.IsRevoked = false;
             _info.ActivationKey = key;
+            _info.HardwareFingerprint = HardwareFingerprintService.GetDeviceFingerprint();
             _info.Signature = ComputeSignature(_info.InstallDateUtc, _info.ExpirationDateUtc, _info.TrialDays, _info.IsActivated, _info.MachineId);
             SaveLicenseToDiskAndRegistry();
         }

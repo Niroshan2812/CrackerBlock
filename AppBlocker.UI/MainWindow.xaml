@@ -440,22 +440,29 @@
                         </TextBlock>
                     </Border>
 
-                    <!-- Actions: Activate & Exit -->
-                    <Grid Margin="0,4,0,0">
+                    <!-- Actions: Buy, Activate & Exit -->
+                    <Button Command="{Binding OpenBuyWebsiteCommand}" Style="{StaticResource ModernPrimaryButton}" Height="40" FontSize="13" Margin="0,4,0,10">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock Text="💳 " FontSize="14" />
+                            <TextBlock Text="{loc:Loc Trial_BuyBtn}" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Button>
+
+                    <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="12" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
-                        <Button Grid.Column="0" Command="{Binding ActivateLicenseCommand}" Style="{StaticResource ModernPrimaryButton}" Height="40" FontSize="13">
+                        <Button Grid.Column="0" Command="{Binding ActivateLicenseCommand}" Style="{StaticResource ModernSecondaryButton}" Height="38" FontSize="13">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                 <TextBlock Text="🔑 " FontSize="14" />
                                 <TextBlock Text="{loc:Loc Trial_ActivateBtn}" FontWeight="SemiBold" />
                             </StackPanel>
                         </Button>
 
-                        <Button Grid.Column="2" Command="{Binding ExitApplicationCommand}" Style="{StaticResource ModernSecondaryButton}" Height="40" FontSize="13">
+                        <Button Grid.Column="2" Command="{Binding ExitApplicationCommand}" Style="{StaticResource ModernSecondaryButton}" Height="38" FontSize="13">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                 <TextBlock Text="🚪 " FontSize="14" />
                                 <TextBlock Text="{loc:Loc Trial_ExitBtn}" FontWeight="SemiBold" />

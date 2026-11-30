@@ -839,6 +839,79 @@
                 </Grid>
             </Border>
 
+            <!-- 🔑 License, Online Sync & Device Transfer Card -->
+            <Border Style="{StaticResource ModernCard}" Margin="0,0,0,20">
+                <StackPanel>
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="{loc:Loc Settings_LicenseTitle}" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+                            <TextBlock Text="{Binding TrialRemainingText}" FontSize="12" Foreground="{StaticResource AccentCyanBrush}" Margin="0,4,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Command="{Binding OpenBuyWebsiteCommand}" Style="{StaticResource ModernPrimaryButton}" Height="36" Padding="14,0" Margin="0,0,8,0">
+                                <TextBlock Text="{loc:Loc Trial_BuyBtn}" FontSize="12" FontWeight="SemiBold" />
+                            </Button>
+                            <Button Command="{Binding DeactivateDeviceCommand}" Style="{StaticResource ModernSecondaryButton}" Height="36" Padding="12,0">
+                                <TextBlock Text="{loc:Loc Settings_DeactivatePcBtn}" FontSize="12" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <Border CornerRadius="6" Padding="10,8" Margin="0,0,0,10"
+                            Visibility="{Binding LicenseStatusMessage, Converter={StaticResource StringNotEmptyToVisConverter}}">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="#1E3326" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsLicenseSuccess}" Value="False">
+                                        <Setter Property="Background" Value="#3B1D25" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="{Binding LicenseStatusMessage}" FontSize="12" TextWrapping="Wrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsLicenseSuccess}" Value="False">
+                                            <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Border>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0"
+                                 Text="{Binding LicenseKeyInput, UpdateSourceTrigger=PropertyChanged}"
+                                 Style="{StaticResource ModernTextBox}"
+                                 Height="38" FontSize="13" FontFamily="Consolas, Courier New, monospace" />
+                        <Button Grid.Column="2"
+                                Content="{loc:Loc Trial_ActivateBtn}"
+                                Command="{Binding ActivateLicenseCommand}"
+                                Style="{StaticResource ModernSecondaryButton}"
+                                Height="38" Padding="16,0" />
+                    </Grid>
+
+                    <TextBlock Margin="0,8,0,0" FontSize="11" Foreground="{StaticResource TextMutedBrush}">
+                        <Run Text="{loc:Loc Trial_DeviceId}" />
+                        <Run Text=" " />
+                        <Run Text="{Binding MachineId, Mode=OneWay}" Foreground="{StaticResource TextSecondaryBrush}" FontWeight="SemiBold" />
+                    </TextBlock>
+                </StackPanel>
+            </Border>
+
             <!-- Lock Dashboard Action -->
             <Border Style="{StaticResource ModernCard}">
                 <Grid>

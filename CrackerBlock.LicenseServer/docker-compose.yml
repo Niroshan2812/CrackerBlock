@@ -1,0 +1,39 @@
+services:
+  cb-license-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cb-license-server
+    restart: unless-stopped
+    env_file:
+      - .env
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./data:/app/data
+    ports:
+      # Admin port is bound STRICTLY to EC2 localhost (SSH/SSM only — never exposed publicly)
+      - "127.0.0.1:5051:5051"
+    networks:
+      - cb-internal
+
+  cb-nginx:
+    image: nginx:1.27-alpine
+    container_name: cb-nginx
+    restart: unless-stopped
+    depends_on:
+      - cb-license-server
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - ./certbot-www:/var/www/certbot:ro
+    networks:
+      - cb-internal
+
+networks:
+  cb-internal:
+    driver: bridge

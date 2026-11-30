@@ -614,7 +614,7 @@ namespace AppBlocker.UI.ViewModels
             }
         }
         [RelayCommand]
-        public void ActivateLicense()
+        public async Task ActivateLicenseAsync()
         {
             if (string.IsNullOrWhiteSpace(LicenseKeyInput))
             {
@@ -625,12 +625,14 @@ namespace AppBlocker.UI.ViewModels
                 return;
             }
 
-            if (TrialLicenseService.Instance.TryActivate(LicenseKeyInput, out var msg))
+            var (ok, msg) = await TrialLicenseService.Instance.ActivateOnlineAsync(LicenseKeyInput);
+            if (ok)
             {
                 IsLicenseSuccess = true;
                 LicenseStatusMessage = LocalizationManager.Instance.IsSinhala
                     ? "බලපත්‍රය සාර්ථකව සක්‍රිය කරන ලදී!"
-                    : "License successfully activated!";
+                    : msg;
+                LicenseKeyInput = string.Empty;
                 TrialRemainingText = TrialLicenseService.Instance.GetFormattedRemainingTime(LocalizationManager.Instance.IsSinhala);
             }
             else
@@ -638,8 +640,43 @@ namespace AppBlocker.UI.ViewModels
                 IsLicenseSuccess = false;
                 LicenseStatusMessage = LocalizationManager.Instance.IsSinhala
                     ? "අවලංගු බලපත්‍ර යතුරකි."
-                    : "Invalid activation key.";
+                    : msg;
             }
+        }
+
+        [RelayCommand]
+        public void OpenBuyWebsite()
+        {
+            try
+            {
+                using var client = new LicenseServerClient();
+                var url = client.BuildCheckoutUrl(MachineId);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = url,
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                LicenseStatusMessage = $"Could not open browser: {ex.Message}";
+                IsLicenseSuccess = false;
+            }
+        }
+
+        [RelayCommand]
+        public async Task DeactivateDeviceAsync()
+        {
+            var dlg = new Views.PinPromptDialog(_pinService, "Enter Master PIN to deactivate this PC and release your license slot for transfer:");
+            if (dlg.ShowDialog() != true)
+            {
+                return;
+            }
+
+            var (ok, msg) = await TrialLicenseService.Instance.DeactivateOnlineAsync();
+            IsLicenseSuccess = ok;
+            LicenseStatusMessage = msg;
+            TrialRemainingText = TrialLicenseService.Instance.GetFormattedRemainingTime(LocalizationManager.Instance.IsSinhala);
         }
     }
 }
