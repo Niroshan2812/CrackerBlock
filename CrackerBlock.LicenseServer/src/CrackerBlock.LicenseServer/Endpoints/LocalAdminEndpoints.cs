@@ -67,8 +67,17 @@ public static class LocalAdminEndpoints
         }
 
         var remoteIp = ctx.Connection.RemoteIpAddress;
-        bool isLoopback = remoteIp != null && IPAddress.IsLoopback(remoteIp);
+        bool isLoopbackOrDockerBridge = remoteIp != null && (IPAddress.IsLoopback(remoteIp) || IsPrivateDockerBridgeIp(remoteIp));
         bool isAdminPort = ctx.Connection.LocalPort == opts.AdminPort;
-        return isLoopback && isAdminPort;
+        return isLoopbackOrDockerBridge && isAdminPort;
+    }
+
+    private static bool IsPrivateDockerBridgeIp(IPAddress ip)
+    {
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        var b = ip.GetAddressBytes();
+        if (b.Length != 4) return false;
+        // 10.0.0.0/8, 172.16.0.0/12 (Docker bridge), 192.168.0.0/16
+        return b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 192 && b[1] == 168);
     }
 }

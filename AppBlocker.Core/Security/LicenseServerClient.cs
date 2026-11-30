@@ -35,6 +35,12 @@ namespace AppBlocker.Core.Security
         /// </summary>
         public string BuyWebsiteUrl { get; set; } = "https://crackerblock.com/buy";
 
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string? LoadedFromPath { get; set; }
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string? LoadError { get; set; }
+
         public bool IsOnlineSyncConfigured =>
             !string.IsNullOrWhiteSpace(ServerBaseUrl) &&
             !string.IsNullOrWhiteSpace(PinnedPublicKeyBase64) &&
@@ -44,21 +50,53 @@ namespace AppBlocker.Core.Security
         {
             var config = new LicenseServerConfig();
 
-            // 1. Optional JSON config file at %ProgramData%\AppBlocker\license_server.json
-            try
+            // 1. Search candidate license_server.json paths in priority order:
+            //    a) %ProgramData%\AppBlocker\license_server.json (machine-wide override)
+            //    b) <AppBaseDir>\license_server.json (alongside Dashboard/Service EXE)
+            //    c) <AppBaseDir>\..\license_server.json (Release_v2.0 root folder)
+            var candidates = new[]
             {
-                var cfgPath = Path.Combine(
+                Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
                     "AppBlocker",
-                    "license_server.json");
-                if (File.Exists(cfgPath))
+                    "license_server.json"),
+                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "license_server.json"),
+                Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "license_server.json"))
+            };
+
+            var readOpts = new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true,
+                ReadCommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true
+            };
+
+            foreach (var cfgPath in candidates)
+            {
+                try
                 {
-                    var loaded = JsonSerializer.Deserialize<LicenseServerConfig>(File.ReadAllText(cfgPath),
-                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-                    if (loaded != null) config = loaded;
+                    if (!File.Exists(cfgPath)) continue;
+
+                    var rawText = File.ReadAllText(cfgPath, Encoding.UTF8).TrimStart('\uFEFF').Trim();
+                    var loaded = JsonSerializer.Deserialize<LicenseServerConfig>(rawText, readOpts);
+                    if (loaded != null)
+                    {
+                        loaded.ServerBaseUrl = (loaded.ServerBaseUrl ?? string.Empty).Trim();
+                        loaded.PinnedPublicKeyBase64 = (loaded.PinnedPublicKeyBase64 ?? string.Empty).Trim();
+                        loaded.RequestHmacSecret = (loaded.RequestHmacSecret ?? string.Empty).Trim();
+                        loaded.BuyWebsiteUrl = string.IsNullOrWhiteSpace(loaded.BuyWebsiteUrl)
+                            ? "https://crackerblock.com/buy"
+                            : loaded.BuyWebsiteUrl.Trim();
+                        loaded.LoadedFromPath = cfgPath;
+                        config = loaded;
+                        break;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    config.LoadError = $"Failed to parse {Path.GetFileName(cfgPath)}: {ex.Message}";
                 }
             }
-            catch { }
 
             // 2. Environment variable overrides (convenient for testing/staging against EC2 or localhost)
             var envUrl = Environment.GetEnvironmentVariable("CB_LICENSE_SERVER_URL");
@@ -137,7 +175,17 @@ namespace AppBlocker.Core.Security
             }
             else
             {
-                _http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+                // Always bypass Windows system proxy (UseProxy = false) so license activation and
+                // heartbeats connect directly over TLS and never loop through CrackerBlock's own
+                // local HTTPS filtering proxy (127.0.0.1:18888).
+                var handler = new HttpClientHandler
+                {
+                    UseProxy = false
+                };
+                _http = new HttpClient(handler, disposeHandler: true)
+                {
+                    Timeout = TimeSpan.FromSeconds(15)
+                };
                 _ownsHttpClient = true;
             }
         }
@@ -248,11 +296,14 @@ namespace AppBlocker.Core.Security
             }
             catch (Exception ex)
             {
+                var detail = ex.InnerException != null
+                    ? $"{ex.Message} ({ex.InnerException.Message})"
+                    : ex.Message;
                 return new LicenseServerCallResult
                 {
                     NetworkSucceeded = false,
                     SignatureVerified = false,
-                    ErrorMessage = ex.Message
+                    ErrorMessage = detail
                 };
             }
         }

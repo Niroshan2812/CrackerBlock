@@ -131,5 +131,28 @@ namespace AppBlocker.Tests
             using var client = new LicenseServerClient(new LicenseServerConfig { BuyWebsiteUrl = "https://crackerblock.com/buy" });
             Assert.Equal("https://crackerblock.com/buy?device=ABCD-1234", client.BuildCheckoutUrl("ABCD-1234"));
         }
+
+        [Fact]
+        public async System.Threading.Tasks.Task ActivateOnlineAsync_SurfacesMissingConfigOrNetworkError_InsteadOfGenericInvalidKey()
+        {
+            var service = TrialLicenseService.Instance;
+
+            // 1. Unconfigured online server + 17-char online key format -> clear config error
+            using var unconfigured = new LicenseServerClient(new LicenseServerConfig());
+            var (ok1, msg1) = await service.ActivateOnlineAsync("CB-9SJ5-VSCA-2HRJ", unconfigured);
+            Assert.False(ok1);
+            Assert.Contains("license_server.json", msg1, StringComparison.OrdinalIgnoreCase);
+
+            // 2. Configured online server that fails network connection -> clear network error
+            using var unreachable = new LicenseServerClient(new LicenseServerConfig
+            {
+                ServerBaseUrl = "http://127.0.0.1:1",
+                PinnedPublicKeyBase64 = "pkMRk9Ia4o5CMVpjSlluWD2fCf3uwiHEAmvvmdsJoYA=",
+                RequestHmacSecret = "test-secret"
+            });
+            var (ok2, msg2) = await service.ActivateOnlineAsync("CB-9SJ5-VSCA-2HRJ", unreachable);
+            Assert.False(ok2);
+            Assert.Contains("Could not reach license server", msg2, StringComparison.OrdinalIgnoreCase);
+        }
     }
 }

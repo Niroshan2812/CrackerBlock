@@ -10,7 +10,13 @@ Write-Host "========================================================" -Foregroun
 Write-Host "     CrackerBlock v2.0 - Automated Release Packager     " -ForegroundColor Cyan
 Write-Host "========================================================" -ForegroundColor Cyan
 
-# 1. Clean output folder
+# 1. Clean output folder (preserve any local license_server.json inside Release_v2.0)
+$PreservedLicenseCfg = $null
+$ExistingReleaseCfg = Join-Path $OutputDir "license_server.json"
+if (Test-Path $ExistingReleaseCfg) {
+    $PreservedLicenseCfg = Get-Content -Path $ExistingReleaseCfg -Raw -Encoding UTF8
+}
+
 if (Test-Path $OutputDir) {
     Write-Host "[1/6] Cleaning existing $OutputDir..."
     Remove-Item -Path $OutputDir -Recurse -Force
@@ -54,6 +60,14 @@ try {
     Copy-Item -Path "$PSScriptRoot\Release_v1.0\Uninstall_CrackerBlock.bat" -Destination (Join-Path $OutputDir "Uninstall_CrackerBlock.bat") -Force
     if (Test-Path "$PSScriptRoot\USER_TESTING_MANUAL.md") {
         Copy-Item -Path "$PSScriptRoot\USER_TESTING_MANUAL.md" -Destination (Join-Path $OutputDir "USER_TESTING_MANUAL.md") -Force
+    }
+    if (Test-Path "$PSScriptRoot\license_server.json") {
+        Copy-Item -Path "$PSScriptRoot\license_server.json" -Destination (Join-Path $OutputDir "license_server.json") -Force
+        Write-Host "      Bundled local license_server.json into $OutputDir" -ForegroundColor DarkCyan
+    }
+    elseif ($null -ne $PreservedLicenseCfg) {
+        [System.IO.File]::WriteAllText((Join-Path $OutputDir "license_server.json"), $PreservedLicenseCfg, (New-Object System.Text.UTF8Encoding($false)))
+        Write-Host "      Preserved existing license_server.json in $OutputDir" -ForegroundColor DarkCyan
     }
 
     Write-Host ""

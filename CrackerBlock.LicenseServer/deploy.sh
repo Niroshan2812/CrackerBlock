@@ -6,6 +6,8 @@ echo "  CrackerBlock Stealth License Server — EC2 Deployer    "
 echo "========================================================"
 
 mkdir -p data certbot-www
+# Ensure non-root container user (appuser uid 1001) owns the encrypted SQLCipher data directory
+sudo chown -R 1001:1001 data || chown -R 1001:1001 data || true
 
 if [ ! -f .env ]; then
     echo "[1/3] Bootstrapping fresh cryptographically random secrets in .env..."

@@ -329,6 +329,19 @@ namespace AppBlocker.Core.Security
                             ? $"Activation denied ({lease.Status})."
                             : lease.Message);
                     }
+
+                    // Network failed while online server is configured: still allow local offline
+                    // master/machine keys, but otherwise surface the real network error instead of
+                    // masking it behind "Invalid activation key".
+                    if (TryActivate(cleanKey, out var offlineOkMsg))
+                    {
+                        return (true, offlineOkMsg);
+                    }
+
+                    var netErr = string.IsNullOrWhiteSpace(result.ErrorMessage)
+                        ? "Network error"
+                        : result.ErrorMessage;
+                    return (false, $"Could not reach license server: {netErr}");
                 }
             }
             finally
@@ -336,8 +349,22 @@ namespace AppBlocker.Core.Security
                 if (shouldDispose) client.Dispose();
             }
 
-            // Fallback to local evaluation/machine-bound offline keys when online server is unconfigured or offline
+            // Online server is not configured: try local evaluation/machine-bound offline keys
             var ok = TryActivate(cleanKey, out var msg);
+            if (!ok)
+            {
+                if (!string.IsNullOrWhiteSpace(client.Config.LoadError))
+                {
+                    return (false, $"License server config error: {client.Config.LoadError}");
+                }
+
+                // Online server keys use 17-char format CB-XXXX-XXXX-XXXX (3 dashes)
+                if (cleanKey.Length == 17 && cleanKey.StartsWith("CB-", StringComparison.Ordinal))
+                {
+                    return (false, "Online license server is not configured (license_server.json missing or incomplete).");
+                }
+            }
+
             return (ok, msg);
         }
 

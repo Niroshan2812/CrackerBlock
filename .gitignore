@@ -33,6 +33,7 @@ Release_v2.0/
 
 ## Documentation and local tracking
 Doc/
+license_server.json
 
 ## OS generated files
 Thumbs.db

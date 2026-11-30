@@ -12,12 +12,13 @@ options.EnforceProductionSecretGuard();
 
 // Dual-port Kestrel:
 // - PublicPort (default 5000): Reverse-proxied behind Nginx TLS for signed app & PayHere calls
-// - AdminPort  (default 5051): Bound STRICTLY to 127.0.0.1 for SSH/SSM operator access ONLY
+// - AdminPort  (default 5051): Exposed ONLY via docker-compose "127.0.0.1:5051:5051" for SSH/SSM operator access
+//   (binds ListenAnyIP inside container so Docker bridge forwarding from host 127.0.0.1:5051 succeeds)
 builder.WebHost.ConfigureKestrel(kestrel =>
 {
     kestrel.AddServerHeader = false; // Stealth: omit "Server: Kestrel"
     kestrel.ListenAnyIP(options.PublicPort);
-    kestrel.Listen(IPAddress.Loopback, options.AdminPort);
+    kestrel.ListenAnyIP(options.AdminPort);
 });
 
 builder.Services.AddSingleton(options);

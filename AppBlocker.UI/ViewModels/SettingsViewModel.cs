@@ -625,6 +625,11 @@ namespace AppBlocker.UI.ViewModels
                 return;
             }
 
+            IsLicenseSuccess = false;
+            LicenseStatusMessage = LocalizationManager.Instance.IsSinhala
+                ? "බලපත්‍ර සේවාදායකය සමඟ සම්බන්ධ වෙමින්..."
+                : "Contacting license server...";
+
             var (ok, msg) = await TrialLicenseService.Instance.ActivateOnlineAsync(LicenseKeyInput);
             if (ok)
             {
@@ -639,7 +644,7 @@ namespace AppBlocker.UI.ViewModels
             {
                 IsLicenseSuccess = false;
                 LicenseStatusMessage = LocalizationManager.Instance.IsSinhala
-                    ? "අවලංගු බලපත්‍ර යතුරකි."
+                    ? $"සක්‍රිය කිරීම අසාර්ථකයි: {msg}"
                     : msg;
             }
         }
