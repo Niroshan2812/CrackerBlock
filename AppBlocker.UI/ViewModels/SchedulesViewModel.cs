@@ -100,48 +100,6 @@ namespace AppBlocker.UI.ViewModels
                 ProgressPercentage = 100;
                 FocusSessionName = mins switch
                 {
-                    1 => " 1m Quick Test Sprint",
-                    25 => " Pomodoro Sprint",
-                    50 => " Deep Work Session",
-                    90 => " Flow State",
-                    _ => $" {mins}m Focus Session"
-                };
-            }
-        }
-
-        // Live Focus Scope Transparency (tells the user exactly WHAT gets blocked & HOW it progresses)
-        [ObservableProperty]
-        private string _focusBlockedAppsSummary = "Loading...";
-
-        [ObservableProperty]
-        private string _focusBlockedWebsSummary = "Loading...";
-
-        [ObservableProperty]
-        private string _focusExtraProtectionSummary = string.Empty;
-
-        [ObservableProperty]
-        private bool _hasAnyBlockingRules = true;
-
-        [ObservableProperty]
-        private string _focusEndsAtText = string.Empty;
-
-        [ObservableProperty]
-        private int _focusBlockedCountThisSprint;
-
-        private DateTime? _sprintStartedUtc;
-
-        partial void OnCustomMinutesInputChanged(string value)
-        {
-            if (IsFocusActive) return;
-            if (int.TryParse(value?.Trim(), out int mins) && mins >= 1 && mins <= 180)
-            {
-                FocusDurationMinutes = mins;
-                _remainingSeconds = mins * 60;
-                _totalSeconds = _remainingSeconds;
-                RemainingTimeDisplay = $"{mins:D2}:00";
-                ProgressPercentage = 100;
-                FocusSessionName = mins switch
-                {
                     1 => "🧪 1m Quick Test Sprint",
                     25 => "🍅 Pomodoro Sprint",
                     50 => "⚡ Deep Work Session",
