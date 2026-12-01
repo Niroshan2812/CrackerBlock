@@ -63,7 +63,7 @@ namespace AppBlocker.Tests
             Assert.Contains("sc.exe failure \"AppBlockerService\" reset= 86400 actions= restart/5000/restart/5000/restart/5000", installScript);
             Assert.Contains("sc.exe failureflag \"AppBlockerService\" 1", installScript);
             Assert.Contains("sc.exe create \"AppBlockerService\"", installScript);
-            Assert.Contains("start= delayed-auto", installScript);
+            Assert.Contains("start= auto", installScript);
             Assert.Contains("SafeBoot\\Minimal\\AppBlockerService", installScript);
             Assert.Contains("SafeBoot\\Network\\AppBlockerService", installScript);
             Assert.Contains("binPath= \"C:\\Program Files\\AppBlocker\\AppBlocker.Service.exe\"", installScript);

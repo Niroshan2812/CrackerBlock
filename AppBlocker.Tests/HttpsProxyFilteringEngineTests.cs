@@ -73,5 +73,27 @@ namespace AppBlocker.Tests
                 Assert.True(rule.IsActive);
             }
         }
+
+        [Fact]
+        public void HasActiveFilteringRules_IsFalseOnFreshInstall_AndTrueWhenRulesOrSafeChildActive()
+        {
+            using var engine = new HttpsProxyFilteringEngine(18899);
+            Assert.False(engine.HasActiveFilteringRules());
+
+            engine.LoadRules(new[]
+            {
+                new WebRule { UrlOrKeyword = "youtube.com", IsActive = false }
+            });
+            Assert.False(engine.HasActiveFilteringRules());
+
+            engine.LoadRules(new[]
+            {
+                new WebRule { UrlOrKeyword = "youtube.com", IsActive = true }
+            });
+            Assert.True(engine.HasActiveFilteringRules());
+
+            engine.LoadRules(Array.Empty<WebRule>());
+            Assert.False(engine.HasActiveFilteringRules());
+        }
     }
 }

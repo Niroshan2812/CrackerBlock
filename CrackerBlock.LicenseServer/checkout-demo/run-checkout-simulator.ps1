@@ -13,6 +13,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.Net.Http
+[System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
 
 if ($FetchFromEc2 -or [string]::IsNullOrWhiteSpace($MerchantId) -or [string]::IsNullOrWhiteSpace($MerchantSecret) -or [string]::IsNullOrWhiteSpace($WebhookSlug)) {
     Write-Host "Fetching PayHere test config from EC2 .env via SSH..." -ForegroundColor Cyan

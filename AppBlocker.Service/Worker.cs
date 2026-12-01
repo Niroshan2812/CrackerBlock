@@ -58,6 +58,7 @@ namespace AppBlocker.Service
         private volatile bool _isBlockingPaused = false;
         private DateTime? _pauseUntil = null;
         private DateTime _lastWebScheduleCheck = DateTime.MinValue;
+        private DateTime _lastProxySyncCheck = DateTime.MinValue;
         private DateTime _lastLogRetentionCheck = DateTime.MinValue;
         private const int LogRetentionDays = 30;
 
@@ -153,7 +154,8 @@ namespace AppBlocker.Service
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Failed to start HTTPS proxy filtering engine.");
+                HttpsProxyFilteringEngine.ConfigureWindowsProxy(enable: false);
+                _logger.LogWarning(ex, "Failed to start HTTPS proxy filtering engine; ensured system proxy is disabled.");
             }
 
             // Apply Browser Anti-Bypass Hardening (Disable Incognito & DoH leaks)
@@ -371,6 +373,19 @@ namespace AppBlocker.Service
                 {
                     _lastDaclEnforceCheck = DateTime.UtcNow;
                     await EnforceServiceDaclIfPinConfiguredAsync();
+                }
+
+                // Periodic proxy health & newly-logged-in user hive sync (every 10 seconds):
+                // Ensures newly mounted user hives after Windows logon match actual listener health & active rules,
+                // and immediately disables any dangling 127.0.0.1:18888 proxy if listener is down or no rules are active.
+                if (DateTime.UtcNow - _lastProxySyncCheck >= TimeSpan.FromSeconds(10))
+                {
+                    _lastProxySyncCheck = DateTime.UtcNow;
+                    try
+                    {
+                        _httpsProxyEngine.SyncSystemProxyState();
+                    }
+                    catch { }
                 }
 
                 // Check if timed pause expired
@@ -1381,6 +1396,7 @@ namespace AppBlocker.Service
                             BlockVpnAndBypass = dto.BlockVpnAndBypass
                         };
                         _safeChildModeService.SaveSettings(settings);
+                        _httpsProxyEngine.SyncSystemProxyState();
 
                         try
                         {

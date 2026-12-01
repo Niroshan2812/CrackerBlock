@@ -33,6 +33,32 @@ namespace AppBlocker.Core.Enforcement
         private bool _isPaused = false;
         public bool IsFocusModeActive { get; set; } = false;
         public SafeChildModeService? SafeChildMode { get; set; }
+        public bool IsProxyListening => _isRunning && _proxyServer.ProxyRunning;
+
+        public bool HasActiveFilteringRules()
+        {
+            if (SafeChildMode != null && SafeChildMode.IsEnabled)
+            {
+                return true;
+            }
+
+            lock (_rulesLock)
+            {
+                return _activeRules.Count > 0;
+            }
+        }
+
+        /// <summary>
+        /// Synchronizes Windows WinINet proxy state with actual listener health and active rules.
+        /// Never routes traffic to 127.0.0.1:18888 unless the proxy is genuinely listening AND
+        /// at least one website rule or Safe Child Mode is active.
+        /// </summary>
+        public void SyncSystemProxyState()
+        {
+            bool shouldEnable = IsProxyListening && !_isPaused && HasActiveFilteringRules();
+            ConfigureWindowsProxy(enable: shouldEnable, $"127.0.0.1:{_proxyPort}");
+        }
+
         public bool IsPaused
         {
             get => _isPaused;
@@ -43,7 +69,7 @@ namespace AppBlocker.Core.Enforcement
                     _isPaused = value;
                     if (_isRunning)
                     {
-                        ConfigureWindowsProxy(enable: !_isPaused, $"127.0.0.1:{_proxyPort}");
+                        SyncSystemProxyState();
                     }
                 }
             }
@@ -78,6 +104,10 @@ namespace AppBlocker.Core.Enforcement
                     _activeRules.AddRange(rules.Where(r => r.IsActive));
                 }
             }
+            if (_isRunning)
+            {
+                SyncSystemProxyState();
+            }
             _logger?.Invoke($"HttpsProxyFilteringEngine updated with {_activeRules.Count} active rule(s).");
         }
 
@@ -106,6 +136,11 @@ namespace AppBlocker.Core.Enforcement
                     _customSchedules.AddRange(schedules);
                 }
 
+                if (_isRunning)
+                {
+                    SyncSystemProxyState();
+                }
+
                 _logger?.Invoke($"HttpsProxyFilteringEngine updated with {rules.Count} active rule(s) and {schedules.Count} custom schedule(s).");
             }
             catch (Exception ex)
@@ -120,30 +155,29 @@ namespace AppBlocker.Core.Enforcement
 
             try
             {
-                // Ensure Root CA is generated and installed in Trusted Root Certification Authorities
+                bool isSystem = IsRunningAsLocalSystem();
+
+                // Ensure Root CA is generated and installed in Trusted Root Certification Authorities.
+                // Under LocalSystem (Session 0), trust at Machine level only so we never stall or fail
+                // touching LocalSystem's CurrentUser root store during Windows boot.
                 _proxyServer.CertificateManager.EnsureRootCertificate(
-                    userTrustRootCertificate: true, 
+                    userTrustRootCertificate: !isSystem,
                     machineTrustRootCertificate: true);
 
                 _proxyServer.Start();
-
-                // Set as Windows system HTTP & HTTPS proxy only in interactive user sessions.
-                // When running as NT AUTHORITY\SYSTEM, calling SetAsSystemHttpProxy modifies HKU\.DEFAULT (S-1-5-18),
-                // which routes Windows boot/system services through the local proxy and can cause startup hangs.
-                if (!IsRunningAsLocalSystem())
-                {
-                    _proxyServer.SetAsSystemHttpProxy(_explicitEndPoint);
-                    _proxyServer.SetAsSystemHttpsProxy(_explicitEndPoint);
-                }
-
-                // Configure Windows registry proxy for interactive user profiles & HKLM
-                ConfigureWindowsProxy(enable: true, $"127.0.0.1:{_proxyPort}");
-
                 _isRunning = true;
-                _logger?.Invoke($"HttpsProxyFilteringEngine active on port {_proxyPort}. System proxy configured.");
+
+                // Only enable Windows system proxy when the listener is alive AND web rules or Safe Child Mode need it.
+                // On fresh installs (0 web rules, Safe Child OFF), keep direct internet untouched (ProxyEnable = 0).
+                SyncSystemProxyState();
+
+                _logger?.Invoke($"HttpsProxyFilteringEngine listening on port {_proxyPort}. System proxy engaged={HasActiveFilteringRules() && !_isPaused}.");
             }
             catch (Exception ex)
             {
+                _isRunning = false;
+                // Fail-safe: never leave Windows pointing to a dead proxy port if startup fails
+                ConfigureWindowsProxy(enable: false, $"127.0.0.1:{_proxyPort}");
                 _logger?.Invoke($"Failed to start HttpsProxyFilteringEngine: {ex.Message}");
             }
         }
@@ -197,21 +231,48 @@ namespace AppBlocker.Core.Enforcement
         }
 
         [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-        private static void ApplyProxyStateToKey(RegistryKey key, bool enable, string proxyServer)
+        private static bool ApplyProxyStateToKey(RegistryKey key, bool enable, string proxyServer)
         {
-            key.SetValue("ProxyEnable", enable ? 1 : 0, RegistryValueKind.DWord);
+            bool changed = false;
+            var currentEnabled = key.GetValue("ProxyEnable") as int? ?? 0;
+            var currentServer = key.GetValue("ProxyServer") as string ?? string.Empty;
+
             if (enable)
             {
-                key.SetValue("ProxyServer", proxyServer, RegistryValueKind.String);
+                if (currentEnabled != 1)
+                {
+                    key.SetValue("ProxyEnable", 1, RegistryValueKind.DWord);
+                    changed = true;
+                }
+                if (!string.Equals(currentServer, proxyServer, StringComparison.OrdinalIgnoreCase))
+                {
+                    key.SetValue("ProxyServer", proxyServer, RegistryValueKind.String);
+                    changed = true;
+                }
             }
             else
             {
-                var currentServer = key.GetValue("ProxyServer") as string;
-                if (!string.IsNullOrEmpty(currentServer) && currentServer.Contains("18888", StringComparison.OrdinalIgnoreCase))
+                bool pointsToCrackerBlock = currentServer.Contains("18888", StringComparison.OrdinalIgnoreCase);
+                if (pointsToCrackerBlock || (currentEnabled == 1 && string.IsNullOrWhiteSpace(currentServer)))
                 {
-                    try { key.DeleteValue("ProxyServer", throwOnMissingValue: false); } catch { }
+                    if (currentEnabled != 0)
+                    {
+                        key.SetValue("ProxyEnable", 0, RegistryValueKind.DWord);
+                        changed = true;
+                    }
+                    if (pointsToCrackerBlock)
+                    {
+                        try
+                        {
+                            key.DeleteValue("ProxyServer", throwOnMissingValue: false);
+                            changed = true;
+                        }
+                        catch { }
+                    }
                 }
             }
+
+            return changed;
         }
 
         public static void ConfigureWindowsProxy(bool enable, string proxyServer = "127.0.0.1:18888")
@@ -219,6 +280,7 @@ namespace AppBlocker.Core.Enforcement
             if (!OperatingSystem.IsWindows()) return;
 
             bool isSystem = IsRunningAsLocalSystem();
+            bool anyChanged = false;
 
             // When enabling as LocalSystem, skip HKCU (which maps to HKU\.DEFAULT / S-1-5-18) so Windows boot/system services stay unproxied.
             // When disabling, always clean HKCU as well as .DEFAULT / S-1-5-18 to guarantee full cleanup.
@@ -227,9 +289,9 @@ namespace AppBlocker.Core.Enforcement
                 try
                 {
                     using var hkcu = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings", writable: true);
-                    if (hkcu != null)
+                    if (hkcu != null && ApplyProxyStateToKey(hkcu, enable, proxyServer))
                     {
-                        ApplyProxyStateToKey(hkcu, enable, proxyServer);
+                        anyChanged = true;
                     }
                 }
                 catch { }
@@ -238,9 +300,9 @@ namespace AppBlocker.Core.Enforcement
             try
             {
                 using var hklm = Registry.LocalMachine.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings", writable: true);
-                if (hklm != null)
+                if (hklm != null && ApplyProxyStateToKey(hklm, enable, proxyServer))
                 {
-                    ApplyProxyStateToKey(hklm, enable, proxyServer);
+                    anyChanged = true;
                 }
             }
             catch { }
@@ -253,9 +315,9 @@ namespace AppBlocker.Core.Enforcement
                     try
                     {
                         using var sysKey = Registry.Users.OpenSubKey($@"{sysHive}\Software\Microsoft\Windows\CurrentVersion\Internet Settings", writable: true);
-                        if (sysKey != null)
+                        if (sysKey != null && ApplyProxyStateToKey(sysKey, enable: false, proxyServer))
                         {
-                            ApplyProxyStateToKey(sysKey, enable: false, proxyServer);
+                            anyChanged = true;
                         }
                     }
                     catch { }
@@ -273,9 +335,9 @@ namespace AppBlocker.Core.Enforcement
                         try
                         {
                             using var userKey = users.OpenSubKey($@"{subKeyName}\Software\Microsoft\Windows\CurrentVersion\Internet Settings", writable: true);
-                            if (userKey != null)
+                            if (userKey != null && ApplyProxyStateToKey(userKey, enable, proxyServer))
                             {
-                                ApplyProxyStateToKey(userKey, enable, proxyServer);
+                                anyChanged = true;
                             }
                         }
                         catch { }
@@ -284,7 +346,10 @@ namespace AppBlocker.Core.Enforcement
             }
             catch { }
 
-            NotifyWinINet();
+            if (anyChanged)
+            {
+                NotifyWinINet();
+            }
         }
 
         private async Task OnBeforeRequestAsync(object sender, SessionEventArgs e)

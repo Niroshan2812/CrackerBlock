@@ -40,9 +40,9 @@ copy /Y "%~dp0AppBlocker.Watchdog\bin\Debug\net9.0\AppBlocker.Watchdog.*" "%~dp0
 echo [1/3] Registering Windows Service: %SERVICE_NAME%...
 sc.exe query "%SERVICE_NAME%" >nul 2>&1
 if %errorLevel% neq 0 (
-    sc.exe create "%SERVICE_NAME%" binPath= "\"%SERVICE_EXE%\"" start= delayed-auto DisplayName= "AppBlocker Enforcement Engine"
+    sc.exe create "%SERVICE_NAME%" binPath= "\"%SERVICE_EXE%\"" start= auto DisplayName= "AppBlocker Enforcement Engine"
 ) else (
-    sc.exe config "%SERVICE_NAME%" binPath= "\"%SERVICE_EXE%\"" start= delayed-auto
+    sc.exe config "%SERVICE_NAME%" binPath= "\"%SERVICE_EXE%\"" start= auto
 )
 
 echo [2/4] Configuring Watchdog, Safe Mode (SafeBoot) and Crash Auto-Recovery...

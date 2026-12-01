@@ -80,16 +80,21 @@ namespace AppBlocker.Core.Diagnostics
             });
 
             // 4. Windows System Proxy Configuration
+            bool proxyNeeded = _httpsProxyEngine == null || _httpsProxyEngine.HasActiveFilteringRules();
             var (winInetConfigured, winInetDetails) = CheckWinInetProxy(18888);
             report.Items.Add(new DiagnosticCheckItem
             {
                 Id = IdWinInetProxy,
                 Category = "Network & Proxy",
                 Name = "Windows WinINet System Proxy",
-                Description = "Checks that Windows internet settings route HTTP/HTTPS traffic through the Guardian engine.",
-                Status = winInetConfigured ? DiagnosticStatus.Passed : DiagnosticStatus.Warning,
-                Details = winInetDetails,
-                CanAutoRepair = !winInetConfigured
+                Description = "Checks that Windows internet settings route HTTP/HTTPS traffic through the Guardian engine when web rules are active.",
+                Status = !proxyNeeded
+                    ? DiagnosticStatus.Passed
+                    : (winInetConfigured ? DiagnosticStatus.Passed : DiagnosticStatus.Warning),
+                Details = !proxyNeeded
+                    ? "Direct internet active (proxy engages automatically when website rules or Safe Child Mode are enabled)."
+                    : winInetDetails,
+                CanAutoRepair = proxyNeeded && !winInetConfigured
             });
 
             // 5. Trusted Root CA Certificate
@@ -198,14 +203,15 @@ namespace AppBlocker.Core.Diagnostics
             {
                 try
                 {
-                    bool proxyReady = _httpsProxyEngine != null || await IsPortListeningAsync(18888);
-                    if (proxyReady)
+                    bool proxyReady = (_httpsProxyEngine != null && _httpsProxyEngine.IsProxyListening) || await IsPortListeningAsync(18888);
+                    bool proxyNeeded = _httpsProxyEngine == null || _httpsProxyEngine.HasActiveFilteringRules();
+                    if (proxyReady && proxyNeeded)
                     {
                         HttpsProxyFilteringEngine.ConfigureWindowsProxy(true, "127.0.0.1:18888");
                     }
                     else
                     {
-                        // If proxy port 18888 is not listening, disable the dangling proxy to restore internet connectivity
+                        // If proxy port 18888 is not listening (or no web rules are active), disable any dangling proxy
                         HttpsProxyFilteringEngine.ConfigureWindowsProxy(false);
                     }
                     HttpsProxyFilteringEngine.NotifyWinINet();

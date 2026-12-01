@@ -619,7 +619,7 @@ namespace AppBlocker.UI.ViewModels
             if (string.IsNullOrWhiteSpace(LicenseKeyInput))
             {
                 LicenseStatusMessage = LocalizationManager.Instance.IsSinhala
-                    ? "කරුණාකර වලංගු බලපත්‍ර යතුරක් ඇතුළත් කරන්න."
+                    ? "කරුණාකර License Key එක ඇතුළත් කරන්න."
                     : "Please enter an activation key.";
                 IsLicenseSuccess = false;
                 return;
@@ -627,7 +627,7 @@ namespace AppBlocker.UI.ViewModels
 
             IsLicenseSuccess = false;
             LicenseStatusMessage = LocalizationManager.Instance.IsSinhala
-                ? "බලපත්‍ර සේවාදායකය සමඟ සම්බන්ධ වෙමින්..."
+                ? "සේවාදායකයට සම්බන්ධ වෙමින්..."
                 : "Contacting license server...";
 
             var (ok, msg) = await TrialLicenseService.Instance.ActivateOnlineAsync(LicenseKeyInput);
@@ -635,7 +635,7 @@ namespace AppBlocker.UI.ViewModels
             {
                 IsLicenseSuccess = true;
                 LicenseStatusMessage = LocalizationManager.Instance.IsSinhala
-                    ? "බලපත්‍රය සාර්ථකව සක්‍රිය කරන ලදී!"
+                    ? "License එක සාර්ථකව සක්‍රිය කළා!"
                     : msg;
                 LicenseKeyInput = string.Empty;
                 TrialRemainingText = TrialLicenseService.Instance.GetFormattedRemainingTime(LocalizationManager.Instance.IsSinhala);

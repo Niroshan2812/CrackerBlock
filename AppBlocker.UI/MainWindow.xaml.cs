@@ -22,7 +22,22 @@ namespace AppBlocker.UI
             Closing += MainWindow_Closing;
             Closed += MainWindow_Closed;
 
+            // Handle genuine Windows logoff/shutdown BEFORE Windows unloads the user's HKCU hive (NTUSER.DAT):
+            // 1. Allow immediate clean exit so MainWindow_Closing (e.Cancel = true) never causes AppHangB1.
+            // 2. Clear any 127.0.0.1:18888 proxy in HKCU before NTUSER.DAT flushes to disk, guaranteeing
+            //    internet works immediately on the next power-on even before services finish starting.
+            if (Application.Current != null)
+            {
+                Application.Current.SessionEnding += Application_SessionEnding;
+            }
+
             InitializeSystemTray();
+        }
+
+        private void Application_SessionEnding(object sender, SessionEndingCancelEventArgs e)
+        {
+            _isExplicitExit = true;
+            MainViewModel.EnsureFailSafeProxyDisabled();
         }
 
         private void InitializeSystemTray()
@@ -98,6 +113,10 @@ namespace AppBlocker.UI
 
         private async void MainWindow_Closed(object? sender, EventArgs e)
         {
+            if (Application.Current != null)
+            {
+                Application.Current.SessionEnding -= Application_SessionEnding;
+            }
             if (_logNotificationWatcher != null)
             {
                 await _logNotificationWatcher.StopAsync();

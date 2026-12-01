@@ -139,8 +139,10 @@ namespace AppBlocker.UI.ViewModels
             }
 
             // Fail-Safe Internet & Proxy Recovery:
-            // If the background service is still offline, verify that Windows WinINet proxy is not left pointing to a dead port 18888
-            if (!IsServiceConnected)
+            // Even if the service is starting up, directly probe TCP port 127.0.0.1:18888.
+            // If Windows proxy still points to 18888 while NOTHING is listening on 18888, immediately
+            // disable the dangling proxy so the user never loses internet after a reboot or crash.
+            if (!IsServiceConnected || !await IsLocalProxyListeningAsync(18888))
             {
                 EnsureFailSafeProxyDisabled();
             }
@@ -148,7 +150,22 @@ namespace AppBlocker.UI.ViewModels
             await LockScreenVM.InitializeAsync();
         }
 
-        private static void EnsureFailSafeProxyDisabled()
+        private static async Task<bool> IsLocalProxyListeningAsync(int port)
+        {
+            try
+            {
+                using var tcp = new System.Net.Sockets.TcpClient();
+                var connectTask = tcp.ConnectAsync("127.0.0.1", port);
+                var completed = await Task.WhenAny(connectTask, Task.Delay(350));
+                return completed == connectTask && tcp.Connected;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static void EnsureFailSafeProxyDisabled()
         {
             if (!OperatingSystem.IsWindows()) return;
             try
@@ -330,7 +347,7 @@ namespace AppBlocker.UI.ViewModels
             if (string.IsNullOrWhiteSpace(ActivationKeyInput))
             {
                 ActivationMessage = LocalizationManager.Instance.IsSinhala
-                    ? "කරුණාකර වලංගු බලපත්‍ර යතුරක් ඇතුළත් කරන්න."
+                    ? "කරුණාකර License Key එක ඇතුළත් කරන්න."
                     : "Please enter a valid activation key.";
                 IsActivationSuccess = false;
                 return;
@@ -341,7 +358,7 @@ namespace AppBlocker.UI.ViewModels
             {
                 IsActivationSuccess = true;
                 ActivationMessage = LocalizationManager.Instance.IsSinhala
-                    ? "බලපත්‍රය සාර්ථකව සක්‍රිය කරන ලදී! සියලු සීමා ඉවත් කර ඇත."
+                    ? "License එක සාර්ථකව සක්‍රිය කළා!"
                     : msg;
                 UpdateTrialState();
             }
@@ -349,7 +366,7 @@ namespace AppBlocker.UI.ViewModels
             {
                 IsActivationSuccess = false;
                 ActivationMessage = LocalizationManager.Instance.IsSinhala
-                    ? "අවලංගු බලපත්‍ර යතුරකි. කරුණාකර නැවත පරීක්ෂා කරන්න."
+                    ? $"සක්‍රිය කිරීම අසාර්ථකයි: {msg}"
                     : msg;
             }
         }
