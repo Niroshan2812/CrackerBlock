@@ -143,6 +143,33 @@ namespace AppBlocker.Core.Security
         public string ErrorMessage { get; set; } = string.Empty;
     }
 
+    public sealed class AppReleasePayload
+    {
+        public string LatestVersion { get; set; } = string.Empty;
+        public bool UpdateAvailable { get; set; }
+        public string ReleaseNotes { get; set; } = string.Empty;
+        public string DownloadUrl { get; set; } = string.Empty;
+        public string Sha256 { get; set; } = string.Empty;
+        public bool IsMandatory { get; set; }
+        public DateTime PublishedAtUtc { get; set; }
+        public string Nonce { get; set; } = string.Empty;
+    }
+
+    public sealed class SignedUpdateEnvelope
+    {
+        public AppReleasePayload Release { get; set; } = new();
+        public string SignatureBase64 { get; set; } = string.Empty;
+        public string Algorithm { get; set; } = "Ed25519";
+    }
+
+    public sealed class UpdateCheckResult
+    {
+        public bool Success { get; set; }
+        public bool SignatureVerified { get; set; }
+        public AppReleasePayload? Release { get; set; }
+        public string ErrorMessage { get; set; } = string.Empty;
+    }
+
     /// <summary>
     /// Signed HTTP client communicating with CrackerBlock.LicenseServer (/cb/v1/activate, /cb/v1/hb, /cb/v1/deactivate).
     /// Verifies every server response against the pinned Ed25519 public key and anti-replay nonce.
@@ -235,6 +262,154 @@ namespace AppBlocker.Core.Security
                 nonce
             };
             return SendSignedPostAsync("/cb/v1/deactivate", body, nonce, ct);
+        }
+
+        public async Task<(bool Success, string Message)> SubmitFeedbackAsync(
+            string category,
+            string message,
+            string? contactEmail,
+            string appVersion,
+            string deviceId,
+            CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(message))
+            {
+                return (false, "Feedback message cannot be empty.");
+            }
+
+            if (!Config.IsOnlineSyncConfigured)
+            {
+                return (false, "Online server is not configured (license_server.json missing).");
+            }
+
+            try
+            {
+                const string path = "/cb/v1/feedback";
+                var payload = new
+                {
+                    category = string.IsNullOrWhiteSpace(category) ? "General" : category.Trim(),
+                    message = message.Trim(),
+                    contactEmail = string.IsNullOrWhiteSpace(contactEmail) ? null : contactEmail.Trim(),
+                    appVersion = string.IsNullOrWhiteSpace(appVersion) ? "2.0.0" : appVersion.Trim(),
+                    deviceId = string.IsNullOrWhiteSpace(deviceId) ? "unknown" : deviceId.Trim(),
+                    osVersion = Environment.OSVersion.VersionString
+                };
+
+                var rawJson = JsonSerializer.Serialize(payload, CanonicalJsonOptions);
+                var ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
+                var sig = ComputeRequestHmac("POST", path, ts, rawJson, Config.RequestHmacSecret);
+
+                using var req = new HttpRequestMessage(HttpMethod.Post, Config.ServerBaseUrl.TrimEnd('/') + path)
+                {
+                    Content = new StringContent(rawJson, Encoding.UTF8, "application/json")
+                };
+                req.Headers.Add("X-CB-Timestamp", ts);
+                req.Headers.Add("X-CB-Signature", sig);
+
+                using var resp = await _http.SendAsync(req, ct);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    return (false, $"Feedback server rejected request (HTTP {(int)resp.StatusCode}).");
+                }
+
+                return (true, "Thank you! Your feedback was delivered securely.");
+            }
+            catch (Exception ex)
+            {
+                var detail = ex.InnerException != null ? $"{ex.Message} ({ex.InnerException.Message})" : ex.Message;
+                return (false, $"Could not send feedback: {detail}");
+            }
+        }
+
+        public async Task<UpdateCheckResult> CheckForUpdatesAsync(string currentVersion, CancellationToken ct = default)
+        {
+            if (!Config.IsOnlineSyncConfigured)
+            {
+                return new UpdateCheckResult { Success = false, ErrorMessage = "Update server is not configured." };
+            }
+
+            try
+            {
+                const string path = "/cb/v1/update-check";
+                var nonce = Guid.NewGuid().ToString("N");
+                var payload = new
+                {
+                    currentVersion = string.IsNullOrWhiteSpace(currentVersion) ? "2.0.0" : currentVersion.Trim(),
+                    nonce
+                };
+
+                var rawJson = JsonSerializer.Serialize(payload, CanonicalJsonOptions);
+                var ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
+                var sig = ComputeRequestHmac("POST", path, ts, rawJson, Config.RequestHmacSecret);
+
+                using var req = new HttpRequestMessage(HttpMethod.Post, Config.ServerBaseUrl.TrimEnd('/') + path)
+                {
+                    Content = new StringContent(rawJson, Encoding.UTF8, "application/json")
+                };
+                req.Headers.Add("X-CB-Timestamp", ts);
+                req.Headers.Add("X-CB-Signature", sig);
+
+                using var resp = await _http.SendAsync(req, ct);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    return new UpdateCheckResult { Success = false, ErrorMessage = $"Update check rejected (HTTP {(int)resp.StatusCode})." };
+                }
+
+                var respJson = await resp.Content.ReadAsStringAsync(ct);
+                var envelope = JsonSerializer.Deserialize<SignedUpdateEnvelope>(respJson, ReadJsonOptions);
+                if (envelope?.Release == null)
+                {
+                    return new UpdateCheckResult { Success = false, ErrorMessage = "Malformed update server response." };
+                }
+
+                bool verified = VerifySignedUpdate(envelope, Config.PinnedPublicKeyBase64, nonce);
+                return new UpdateCheckResult
+                {
+                    Success = verified,
+                    SignatureVerified = verified,
+                    Release = verified ? envelope.Release : null,
+                    ErrorMessage = verified ? string.Empty : "Cryptographic Ed25519 signature verification failed for update manifest!"
+                };
+            }
+            catch (Exception ex)
+            {
+                var detail = ex.InnerException != null ? $"{ex.Message} ({ex.InnerException.Message})" : ex.Message;
+                return new UpdateCheckResult { Success = false, ErrorMessage = detail };
+            }
+        }
+
+        public static bool VerifySignedUpdate(SignedUpdateEnvelope? envelope, string pinnedPublicKeyBase64, string? expectedNonce = null)
+        {
+            if (envelope?.Release == null ||
+                string.IsNullOrWhiteSpace(envelope.SignatureBase64) ||
+                string.IsNullOrWhiteSpace(pinnedPublicKeyBase64))
+            {
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(expectedNonce) &&
+                !string.Equals(envelope.Release.Nonce, expectedNonce, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            try
+            {
+                var pubBytes = Convert.FromBase64String(pinnedPublicKeyBase64.Trim());
+                var sigBytes = Convert.FromBase64String(envelope.SignatureBase64.Trim());
+                var canonicalJson = JsonSerializer.Serialize(envelope.Release, CanonicalJsonOptions);
+                var canonicalBytes = Encoding.UTF8.GetBytes($"cb-release-v1:{canonicalJson}");
+
+                var pubKey = new Ed25519PublicKeyParameters(pubBytes, 0);
+                var verifier = new Ed25519Signer();
+                verifier.Init(forSigning: false, pubKey);
+                verifier.BlockUpdate(canonicalBytes, 0, canonicalBytes.Length);
+                return verifier.VerifySignature(sigBytes);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private async Task<LicenseServerCallResult> SendSignedPostAsync(string path, object payload, string expectedNonce, CancellationToken ct)

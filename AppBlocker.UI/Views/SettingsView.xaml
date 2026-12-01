@@ -912,6 +912,149 @@
                 </StackPanel>
             </Border>
 
+            <!-- 💬 User Feedback Card -->
+            <Border Style="{StaticResource ModernCard}" Margin="0,0,0,20">
+                <StackPanel>
+                    <TextBlock Text="{loc:Loc Settings_FeedbackTitle}" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+                    <TextBlock Text="{loc:Loc Settings_FeedbackDesc}" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4,0,14" TextWrapping="Wrap" />
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="200" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="{loc:Loc Settings_FeedbackCategory}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                            <ComboBox ItemsSource="{Binding FeedbackCategories}"
+                                      SelectedItem="{Binding SelectedFeedbackCategory}"
+                                      Style="{StaticResource ModernComboBox}"
+                                      Height="36" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="{loc:Loc Settings_FeedbackEmail}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                            <TextBox Text="{Binding FeedbackEmailInput, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource ModernTextBox}"
+                                     Height="36" />
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock Text="{loc:Loc Settings_FeedbackMessage}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                    <TextBox Text="{Binding FeedbackMessageInput, UpdateSourceTrigger=PropertyChanged}"
+                             Style="{StaticResource ModernTextBox}"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             Height="84"
+                             VerticalContentAlignment="Top"
+                             Padding="10,8"
+                             Margin="0,0,0,10" />
+
+                    <Border CornerRadius="6" Padding="10,8" Margin="0,0,0,10"
+                            Visibility="{Binding FeedbackStatusMessage, Converter={StaticResource StringNotEmptyToVisConverter}}">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="#1E3326" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsFeedbackSuccess}" Value="False">
+                                        <Setter Property="Background" Value="#3B1D25" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="{Binding FeedbackStatusMessage}" FontSize="12" TextWrapping="Wrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsFeedbackSuccess}" Value="False">
+                                            <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Border>
+
+                    <Button Content="{loc:Loc Settings_FeedbackSendBtn}"
+                            Command="{Binding SubmitFeedbackCommand}"
+                            IsEnabled="{Binding IsSendingFeedback, Converter={StaticResource InverseBoolConverter}}"
+                            Style="{StaticResource ModernPrimaryButton}"
+                            HorizontalAlignment="Left"
+                            Height="38" Padding="18,0" />
+                </StackPanel>
+            </Border>
+
+            <!-- ℹ️ About CrackerBlock & Software Updates Card -->
+            <Border Style="{StaticResource ModernCard}" Margin="0,0,0,20">
+                <StackPanel>
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel>
+                            <TextBlock Text="{loc:Loc Settings_AboutTitle}" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+                            <TextBlock Text="{loc:Loc Settings_AboutDesc}" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <Button Grid.Column="1"
+                                Content="{loc:Loc Settings_CheckUpdatesBtn}"
+                                Command="{Binding CheckForUpdatesCommand}"
+                                IsEnabled="{Binding IsCheckingUpdates, Converter={StaticResource InverseBoolConverter}}"
+                                Style="{StaticResource ModernSecondaryButton}"
+                                VerticalAlignment="Center"
+                                Height="36" Padding="14,0" Margin="12,0,0,0" />
+                    </Grid>
+
+                    <!-- Version & System Details Grid -->
+                    <Border Background="{StaticResource BgSidebarBrush}" BorderBrush="{StaticResource BorderCardBrush}" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="{loc:Loc Settings_AboutVersion}" FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
+                                <TextBlock FontSize="14" FontWeight="Bold" Foreground="{StaticResource AccentCyanBrush}" Margin="0,2,0,0">
+                                    <Run Text="v" /><Run Text="{Binding AppVersionText, Mode=OneWay}" />
+                                </TextBlock>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="{loc:Loc Settings_AboutPlatform}" FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding AppRuntimeText, Mode=OneWay}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,2,0,0" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="{loc:Loc Trial_DeviceId}" FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding MachineId, Mode=OneWay}" FontSize="13" FontWeight="SemiBold" FontFamily="Consolas, monospace" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Update Check Status & Download Banner -->
+                    <Border Background="#181C30" BorderBrush="#352F5A" BorderThickness="1" CornerRadius="8" Padding="12"
+                            Visibility="{Binding UpdateStatusMessage, Converter={StaticResource StringNotEmptyToVisConverter}}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding UpdateStatusMessage}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding UpdateReleaseNotes}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Visibility="{Binding UpdateReleaseNotes, Converter={StaticResource StringNotEmptyToVisConverter}}" />
+                            <Button Content="{loc:Loc Settings_DownloadUpdateBtn}"
+                                    Command="{Binding OpenUpdateDownloadCommand}"
+                                    Style="{StaticResource ModernPrimaryButton}"
+                                    HorizontalAlignment="Left"
+                                    Height="34" Padding="14,0" Margin="0,10,0,0"
+                                    Visibility="{Binding IsUpdateAvailable, Converter={StaticResource BoolToVisConverter}}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+
             <!-- Lock Dashboard Action -->
             <Border Style="{StaticResource ModernCard}">
                 <Grid>

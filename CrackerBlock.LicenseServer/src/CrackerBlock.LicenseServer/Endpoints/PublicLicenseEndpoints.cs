@@ -61,6 +61,70 @@ public static class PublicLicenseEndpoints
                 return Results.BadRequest(new { error = ex.Message });
             }
         }).RequireCors("WebsiteOnly");
+
+        // Signed User Feedback collection (stored in encrypted SQLCipher DB, readable via admin CLI)
+        app.MapPost("/cb/v1/feedback", async (HttpContext ctx, RequestHmacValidator hmac, Data.EncryptedLicenseRepository repo) =>
+        {
+            var (ok, body) = await VerifySignedRequestAsync(ctx, hmac);
+            if (!ok) return Results.NotFound();
+
+            var req = JsonSerializer.Deserialize<FeedbackRequest>(body, JsonOpts);
+            if (req == null || string.IsNullOrWhiteSpace(req.Message))
+            {
+                return Results.BadRequest(new { error = "Feedback message cannot be empty." });
+            }
+
+            var trimmedMsg = req.Message.Trim();
+            if (trimmedMsg.Length > 2000) trimmedMsg = trimmedMsg[..2000];
+
+            var record = new FeedbackRecord(
+                Id: Guid.NewGuid().ToString("N")[..12],
+                Category: string.IsNullOrWhiteSpace(req.Category) ? "General" : req.Category.Trim(),
+                Message: trimmedMsg,
+                ContactEmail: string.IsNullOrWhiteSpace(req.ContactEmail) ? null : req.ContactEmail.Trim(),
+                AppVersion: string.IsNullOrWhiteSpace(req.AppVersion) ? "unknown" : req.AppVersion.Trim(),
+                DeviceId: string.IsNullOrWhiteSpace(req.DeviceId) ? "unknown" : req.DeviceId.Trim(),
+                OsVersion: string.IsNullOrWhiteSpace(req.OsVersion) ? "Windows" : req.OsVersion.Trim(),
+                CreatedAtUtc: DateTime.UtcNow);
+
+            repo.SaveFeedback(record);
+            return Results.Ok(new { accepted = true, feedbackId = record.Id, message = "Thank you! Your feedback has been received." });
+        });
+
+        // Signed Ed25519 Software Update Check (clients verify signature against pinned Ed25519 public key)
+        app.MapPost("/cb/v1/update-check", async (HttpContext ctx, RequestHmacValidator hmac, Data.EncryptedLicenseRepository repo, Ed25519LicenseSigner signer) =>
+        {
+            var (ok, body) = await VerifySignedRequestAsync(ctx, hmac);
+            if (!ok) return Results.NotFound();
+
+            var req = JsonSerializer.Deserialize<UpdateCheckRequest>(body, JsonOpts);
+            if (req == null) return Results.BadRequest();
+
+            var latest = repo.GetLatestRelease();
+            bool updateAvailable = IsNewerVersion(latest.LatestVersion, req.CurrentVersion);
+
+            var payload = new AppReleasePayload(
+                LatestVersion: latest.LatestVersion,
+                UpdateAvailable: updateAvailable,
+                ReleaseNotes: latest.ReleaseNotes,
+                DownloadUrl: latest.DownloadUrl,
+                Sha256: latest.Sha256,
+                IsMandatory: latest.IsMandatory,
+                PublishedAtUtc: latest.PublishedAtUtc,
+                Nonce: req.Nonce ?? string.Empty);
+
+            return Results.Ok(signer.SignRelease(payload));
+        });
+    }
+
+    private static bool IsNewerVersion(string latestVersion, string currentVersion)
+    {
+        if (Version.TryParse(latestVersion?.Trim().TrimStart('v', 'V'), out var latest) &&
+            Version.TryParse(currentVersion?.Trim().TrimStart('v', 'V'), out var current))
+        {
+            return latest > current;
+        }
+        return false;
     }
 
     private static async Task<(bool Ok, string RawBody)> VerifySignedRequestAsync(HttpContext ctx, RequestHmacValidator hmac)

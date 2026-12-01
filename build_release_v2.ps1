@@ -10,6 +10,22 @@ Write-Host "========================================================" -Foregroun
 Write-Host "     CrackerBlock v2.0 - Automated Release Packager     " -ForegroundColor Cyan
 Write-Host "========================================================" -ForegroundColor Cyan
 
+# Pre-flight check: Close Dashboard UI if open, and verify background service is stopped before wiping OutputDir
+Stop-Process -Name "AppBlocker.UI" -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 300
+
+$runningSvc = Get-Process -Name "AppBlocker.Service","AppBlocker.Watchdog" -ErrorAction SilentlyContinue
+if ($runningSvc) {
+    Write-Host ""
+    Write-Host "[BLOCKED] CrackerBlock background service is currently running ($($runningSvc.Name -join ', '))." -ForegroundColor Yellow
+    Write-Host "          Windows locks running EXE/DLL files inside $OutputDir." -ForegroundColor Yellow
+    Write-Host "          Please run: D:\Locker\Release_v2.0\Uninstall_CrackerBlock.bat" -ForegroundColor Cyan
+    Write-Host "          (Choose 'N' when asked to delete database/license so your data stays intact!)" -ForegroundColor Cyan
+    Write-Host "          Then run build_release_v2.bat / build_release_v2.ps1 again." -ForegroundColor Cyan
+    Write-Host ""
+    exit 1
+}
+
 # 1. Clean output folder (preserve any local license_server.json inside Release_v2.0)
 $PreservedLicenseCfg = $null
 $ExistingReleaseCfg = Join-Path $OutputDir "license_server.json"

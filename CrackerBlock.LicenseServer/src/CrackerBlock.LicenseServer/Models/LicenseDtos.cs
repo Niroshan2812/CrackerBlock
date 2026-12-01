@@ -124,3 +124,57 @@ public sealed record AdminStatsResponse(
     int TotalPayments,
     decimal TotalRevenueLkr,
     string PublicKeyBase64);
+
+// ---- User Feedback & Signed App Update Manifest ----
+
+public sealed record FeedbackRequest(
+    string Category,
+    string Message,
+    string? ContactEmail,
+    string AppVersion,
+    string DeviceId,
+    string OsVersion);
+
+public sealed record FeedbackRecord(
+    string Id,
+    string Category,
+    string Message,
+    string? ContactEmail,
+    string AppVersion,
+    string DeviceId,
+    string OsVersion,
+    DateTime CreatedAtUtc);
+
+public sealed record UpdateCheckRequest(
+    string CurrentVersion,
+    string Nonce);
+
+public sealed record AppReleaseRecord(
+    string LatestVersion,
+    string DownloadUrl,
+    string Sha256,
+    string ReleaseNotes,
+    bool IsMandatory,
+    DateTime PublishedAtUtc);
+
+public sealed record AppReleasePayload(
+    string LatestVersion,
+    bool UpdateAvailable,
+    string ReleaseNotes,
+    string DownloadUrl,
+    string Sha256,
+    bool IsMandatory,
+    DateTime PublishedAtUtc,
+    string Nonce);
+
+public sealed record SignedUpdateEnvelope(
+    AppReleasePayload Release,
+    string SignatureBase64,
+    string Algorithm = "Ed25519");
+
+public sealed record AdminPublishReleaseRequest(
+    string LatestVersion,
+    string DownloadUrl,
+    string Sha256,
+    string ReleaseNotes,
+    bool IsMandatory = false);

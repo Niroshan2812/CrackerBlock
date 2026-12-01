@@ -54,6 +54,22 @@ public static class LocalAdminEndpoints
             var (priv, pub) = Ed25519LicenseSigner.GenerateKeyPairBase64();
             return Results.Ok(new { privateKeyBase64 = priv, publicKeyBase64 = pub });
         });
+
+        admin.MapGet("/feedback", (Data.EncryptedLicenseRepository repo, int? limit) =>
+            Results.Ok(repo.GetRecentFeedback(limit ?? 50)));
+
+        admin.MapGet("/release", (Data.EncryptedLicenseRepository repo) =>
+            Results.Ok(repo.GetLatestRelease()));
+
+        admin.MapPost("/release", (AdminPublishReleaseRequest req, Data.EncryptedLicenseRepository repo) =>
+        {
+            if (string.IsNullOrWhiteSpace(req.LatestVersion) || string.IsNullOrWhiteSpace(req.DownloadUrl))
+            {
+                return Results.BadRequest(new { error = "latestVersion and downloadUrl are required." });
+            }
+            var saved = repo.UpsertLatestRelease(req);
+            return Results.Ok(saved);
+        });
     }
 
     private static bool IsAllowedLocalAdminConnection(HttpContext ctx, ServerOptions opts)

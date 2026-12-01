@@ -110,6 +110,59 @@ namespace AppBlocker.UI.ViewModels
         [ObservableProperty]
         private string _recoveryCopyButtonText = "📋 Copy Key";
 
+        // About, Software Updates & User Feedback
+        public string AppVersionText
+        {
+            get
+            {
+                var v = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+                return v != null ? $"{v.Major}.{v.Minor}.{v.Build}" : "2.0.0";
+            }
+        }
+
+        public string AppRuntimeText => $".NET {Environment.Version.Major}.{Environment.Version.Minor} · Windows x64";
+
+        [ObservableProperty]
+        private bool _isCheckingUpdates;
+
+        [ObservableProperty]
+        private bool _isUpdateAvailable;
+
+        [ObservableProperty]
+        private string _updateStatusMessage = string.Empty;
+
+        [ObservableProperty]
+        private string _updateReleaseNotes = string.Empty;
+
+        [ObservableProperty]
+        private string _updateDownloadUrl = string.Empty;
+
+        public string[] FeedbackCategories { get; } = new[]
+        {
+            "Bug Report",
+            "Feature Request",
+            "General Feedback",
+            "Sinhala Translation"
+        };
+
+        [ObservableProperty]
+        private string _selectedFeedbackCategory = "General Feedback";
+
+        [ObservableProperty]
+        private string _feedbackEmailInput = string.Empty;
+
+        [ObservableProperty]
+        private string _feedbackMessageInput = string.Empty;
+
+        [ObservableProperty]
+        private bool _isSendingFeedback;
+
+        [ObservableProperty]
+        private string _feedbackStatusMessage = string.Empty;
+
+        [ObservableProperty]
+        private bool _isFeedbackSuccess;
+
         [ObservableProperty]
         private string _generalStatusMessage = string.Empty;
 
@@ -682,6 +735,127 @@ namespace AppBlocker.UI.ViewModels
             IsLicenseSuccess = ok;
             LicenseStatusMessage = msg;
             TrialRemainingText = TrialLicenseService.Instance.GetFormattedRemainingTime(LocalizationManager.Instance.IsSinhala);
+        }
+
+        [RelayCommand]
+        public async Task CheckForUpdatesAsync()
+        {
+            IsCheckingUpdates = true;
+            IsUpdateAvailable = false;
+            UpdateReleaseNotes = string.Empty;
+            UpdateDownloadUrl = string.Empty;
+            UpdateStatusMessage = LocalizationManager.Instance.IsSinhala
+                ? "නව යාවත්කාලීන (Updates) පරීක්ෂා කරමින්..."
+                : "Checking for signed updates...";
+
+            try
+            {
+                using var client = new LicenseServerClient();
+                var result = await client.CheckForUpdatesAsync(AppVersionText);
+                if (!result.Success || result.Release == null)
+                {
+                    UpdateStatusMessage = LocalizationManager.Instance.IsSinhala
+                        ? $"පරීක්ෂා කිරීම අසාර්ථකයි: {result.ErrorMessage}"
+                        : $"Update check failed: {result.ErrorMessage}";
+                    return;
+                }
+
+                if (result.Release.UpdateAvailable)
+                {
+                    IsUpdateAvailable = true;
+                    UpdateDownloadUrl = result.Release.DownloadUrl;
+                    UpdateReleaseNotes = result.Release.ReleaseNotes;
+                    UpdateStatusMessage = LocalizationManager.Instance.IsSinhala
+                        ? $"🎉 නව අනුවාදය v{result.Release.LatestVersion} ලබාගත හැක! (Ed25519 සත්‍යාපිතයි)"
+                        : $"🎉 Update Available: v{result.Release.LatestVersion} (Cryptographically Verified)";
+                }
+                else
+                {
+                    UpdateStatusMessage = LocalizationManager.Instance.IsSinhala
+                        ? $"✅ ඔබ භාවිතා කරන්නේ නවතම අනුවාදයයි (v{AppVersionText})."
+                        : $"✅ You are up to date (v{AppVersionText}).";
+                }
+            }
+            catch (Exception ex)
+            {
+                UpdateStatusMessage = $"Update check error: {ex.Message}";
+            }
+            finally
+            {
+                IsCheckingUpdates = false;
+            }
+        }
+
+        [RelayCommand]
+        public void OpenUpdateDownload()
+        {
+            if (string.IsNullOrWhiteSpace(UpdateDownloadUrl)) return;
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = UpdateDownloadUrl,
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                UpdateStatusMessage = $"Could not open download link: {ex.Message}";
+            }
+        }
+
+        [RelayCommand]
+        public async Task SubmitFeedbackAsync()
+        {
+            if (string.IsNullOrWhiteSpace(FeedbackMessageInput))
+            {
+                IsFeedbackSuccess = false;
+                FeedbackStatusMessage = LocalizationManager.Instance.IsSinhala
+                    ? "කරුණාකර ඔබේ අදහස හෝ ගැටලුව ලියන්න."
+                    : "Please enter your feedback message before sending.";
+                return;
+            }
+
+            IsSendingFeedback = true;
+            IsFeedbackSuccess = false;
+            FeedbackStatusMessage = LocalizationManager.Instance.IsSinhala
+                ? "ඔබේ අදහස යවමින්..."
+                : "Sending feedback securely...";
+
+            try
+            {
+                using var client = new LicenseServerClient();
+                var (ok, msg) = await client.SubmitFeedbackAsync(
+                    SelectedFeedbackCategory,
+                    FeedbackMessageInput,
+                    FeedbackEmailInput,
+                    AppVersionText,
+                    MachineId);
+
+                IsFeedbackSuccess = ok;
+                if (ok)
+                {
+                    FeedbackMessageInput = string.Empty;
+                    FeedbackStatusMessage = LocalizationManager.Instance.IsSinhala
+                        ? "✅ ස්තූතියි! ඔබේ අදහස සාර්ථකව අප වෙත ලැබුණා."
+                        : "✅ " + msg;
+                }
+                else
+                {
+                    FeedbackStatusMessage = LocalizationManager.Instance.IsSinhala
+                        ? $"යැවීම අසාර්ථකයි: {msg}"
+                        : msg;
+                }
+            }
+            catch (Exception ex)
+            {
+                IsFeedbackSuccess = false;
+                FeedbackStatusMessage = $"Feedback error: {ex.Message}";
+            }
+            finally
+            {
+                IsSendingFeedback = false;
+            }
         }
     }
 }

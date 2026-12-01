@@ -96,4 +96,45 @@ public sealed class Ed25519LicenseSigner
         var json = JsonSerializer.Serialize(payload, CanonicalJsonOptions);
         return Encoding.UTF8.GetBytes($"cb-lease-v1:{json}");
     }
+
+    public SignedUpdateEnvelope SignRelease(AppReleasePayload payload)
+    {
+        var canonicalBytes = SerializeReleaseCanonical(payload);
+        var signer = new Ed25519Signer();
+        signer.Init(forSigning: true, _privateKey);
+        signer.BlockUpdate(canonicalBytes, 0, canonicalBytes.Length);
+        var sig = signer.GenerateSignature();
+        return new SignedUpdateEnvelope(payload, Convert.ToBase64String(sig), "Ed25519");
+    }
+
+    public static bool VerifyRelease(SignedUpdateEnvelope envelope, string pinnedPublicKeyBase64)
+    {
+        if (envelope?.Release == null || string.IsNullOrWhiteSpace(envelope.SignatureBase64))
+        {
+            return false;
+        }
+
+        try
+        {
+            var pubBytes = Convert.FromBase64String(pinnedPublicKeyBase64.Trim());
+            var pubKey = new Ed25519PublicKeyParameters(pubBytes, 0);
+            var sigBytes = Convert.FromBase64String(envelope.SignatureBase64.Trim());
+            var canonicalBytes = SerializeReleaseCanonical(envelope.Release);
+
+            var verifier = new Ed25519Signer();
+            verifier.Init(forSigning: false, pubKey);
+            verifier.BlockUpdate(canonicalBytes, 0, canonicalBytes.Length);
+            return verifier.VerifySignature(sigBytes);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static byte[] SerializeReleaseCanonical(AppReleasePayload payload)
+    {
+        var json = JsonSerializer.Serialize(payload, CanonicalJsonOptions);
+        return Encoding.UTF8.GetBytes($"cb-release-v1:{json}");
+    }
 }

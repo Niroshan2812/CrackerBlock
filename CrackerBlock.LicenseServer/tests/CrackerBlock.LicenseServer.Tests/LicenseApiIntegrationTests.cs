@@ -206,4 +206,42 @@ public class LicenseApiIntegrationTests : IDisposable
         Assert.Equal(7990.00m, stats.TotalRevenueLkr);
         Assert.Equal(1, stats.ActiveLicenses);
     }
+
+    [Fact]
+    public async Task FeedbackSubmission_And_Ed25519SignedUpdateCheck_WorkEndToEnd()
+    {
+        var pubKeyObj = await _client.GetFromJsonAsync<JsonElement>("/admin/public-key");
+        var pinnedPubKey = pubKeyObj.GetProperty("publicKeyBase64").GetString()!;
+
+        // 1. Submit signed user feedback and read it back from localhost-only /admin/feedback
+        var fbResp = await PostSignedAsync("/cb/v1/feedback",
+            new FeedbackRequest("Feature Request", "Please add dark green theme!", "user@srilanka.lk", "2.0.0", "1306-8954", "Windows 11"));
+        fbResp.EnsureSuccessStatusCode();
+
+        var feedbackList = await _client.GetFromJsonAsync<List<FeedbackRecord>>("/admin/feedback");
+        Assert.NotNull(feedbackList);
+        Assert.Contains(feedbackList!, f => f.Message.Contains("dark green theme") && f.Category == "Feature Request");
+
+        // 2. Check for updates on 2.0.0 before publishing 2.1.0 -> UpdateAvailable == false, Ed25519 verified
+        var check1Resp = await PostSignedAsync("/cb/v1/update-check", new UpdateCheckRequest("2.0.0", "nonce-u1"));
+        check1Resp.EnsureSuccessStatusCode();
+        var check1Env = await check1Resp.Content.ReadFromJsonAsync<SignedUpdateEnvelope>();
+        Assert.NotNull(check1Env);
+        Assert.True(Ed25519LicenseSigner.VerifyRelease(check1Env!, pinnedPubKey));
+        Assert.False(check1Env!.Release.UpdateAvailable);
+
+        // 3. Publish v2.1.0 via localhost-only /admin/release -> UpdateAvailable == true with Ed25519 signature
+        var pubResp = await _client.PostAsJsonAsync("/admin/release",
+            new AdminPublishReleaseRequest("2.1.0", "https://crackerblock.com/dl/v2.1.0.exe", "abc123sha256", "Added Tor blocking & Sinhala polish", false));
+        pubResp.EnsureSuccessStatusCode();
+
+        var check2Resp = await PostSignedAsync("/cb/v1/update-check", new UpdateCheckRequest("2.0.0", "nonce-u2"));
+        check2Resp.EnsureSuccessStatusCode();
+        var check2Env = await check2Resp.Content.ReadFromJsonAsync<SignedUpdateEnvelope>();
+        Assert.NotNull(check2Env);
+        Assert.True(Ed25519LicenseSigner.VerifyRelease(check2Env!, pinnedPubKey));
+        Assert.True(check2Env!.Release.UpdateAvailable);
+        Assert.Equal("2.1.0", check2Env.Release.LatestVersion);
+        Assert.Equal("nonce-u2", check2Env.Release.Nonce);
+    }
 }
