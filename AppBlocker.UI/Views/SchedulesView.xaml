@@ -28,8 +28,7 @@
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{loc:Loc Sched_HeroCardTitle}" FontSize="17" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
                         </StackPanel>
-                        <Border HorizontalAlignment="Right" CornerRadius="12" Padding="12,5"
-                                Background="{Binding IsFocusActive, Converter={StaticResource BoolToVisConverter}}">
+                        <Border HorizontalAlignment="Right" CornerRadius="12" Padding="12,5">
                             <Border.Style>
                                 <Style TargetType="Border">
                                     <Setter Property="Background" Value="#1A10B981" />
@@ -104,30 +103,70 @@
                                 <ProgressBar Value="{Binding ProgressPercentage}" Maximum="100" Height="6" Margin="0,16,0,12" Background="#1E2338" Foreground="{StaticResource AccentPurpleBrush}" BorderThickness="0" />
 
                                 <TextBlock Text="{Binding FocusStatusMessage}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" />
+                                <TextBlock Text="{Binding FocusEndsAtText}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource AccentPurpleBrush}" HorizontalAlignment="Center" Margin="0,6,0,0"
+                                           Visibility="{Binding FocusEndsAtText, Converter={StaticResource StringNotEmptyToVisConverter}}" />
                             </StackPanel>
                         </Border>
 
-                        <!-- Right: Presets & Nuclear Mode Controls -->
+                        <!-- Right: Presets, Custom Minutes, Scope Transparency & Nuclear Mode Controls -->
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <!-- Preset Buttons -->
+                            <!-- Preset Buttons + Quick 1m Test + Custom Minutes -->
                             <TextBlock Text="{loc:Loc Sched_SelectPreset}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,10" />
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,18">
+                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,14">
+                                <Button Content="🧪 1m Test"
+                                        Command="{Binding SelectPresetCommand}"
+                                        CommandParameter="1"
+                                        IsEnabled="{Binding IsFocusActive, Converter={StaticResource InverseBoolConverter}}"
+                                        Style="{StaticResource ModernSecondaryButton}"
+                                        Height="36" Margin="0,0,8,6" Padding="12,6"
+                                        ToolTip="Quick 1-minute sprint to test blocking, countdown, and auto-unlock" />
                                 <Button Content="🍅 25m Pomodoro"
                                         Command="{Binding SelectPresetCommand}"
                                         CommandParameter="25"
+                                        IsEnabled="{Binding IsFocusActive, Converter={StaticResource InverseBoolConverter}}"
                                         Style="{StaticResource ModernSecondaryButton}"
-                                        Height="38" Margin="0,0,10,0" Padding="14,6" />
+                                        Height="36" Margin="0,0,8,6" Padding="12,6" />
                                 <Button Content="⚡ 50m Deep Work"
                                         Command="{Binding SelectPresetCommand}"
                                         CommandParameter="50"
+                                        IsEnabled="{Binding IsFocusActive, Converter={StaticResource InverseBoolConverter}}"
                                         Style="{StaticResource ModernSecondaryButton}"
-                                        Height="38" Margin="0,0,10,0" Padding="14,6" />
+                                        Height="36" Margin="0,0,8,6" Padding="12,6" />
                                 <Button Content="🌊 90m Flow State"
                                         Command="{Binding SelectPresetCommand}"
                                         CommandParameter="90"
+                                        IsEnabled="{Binding IsFocusActive, Converter={StaticResource InverseBoolConverter}}"
                                         Style="{StaticResource ModernSecondaryButton}"
-                                        Height="38" Margin="0,0,10,0" Padding="14,6" />
-                            </StackPanel>
+                                        Height="36" Margin="0,0,12,6" Padding="12,6" />
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,6">
+                                    <TextBlock Text="{loc:Loc Sched_CustomMinsLabel}" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBox Text="{Binding CustomMinutesInput, UpdateSourceTrigger=PropertyChanged}"
+                                             IsEnabled="{Binding IsFocusActive, Converter={StaticResource InverseBoolConverter}}"
+                                             Style="{StaticResource ModernTextBox}"
+                                             Width="56" Height="34" VerticalContentAlignment="Center" HorizontalContentAlignment="Center"
+                                             ToolTip="Enter any custom duration from 1 to 180 minutes" />
+                                </StackPanel>
+                            </WrapPanel>
+
+                            <!-- Live Focus Scope Transparency Panel (What will be / is being blocked) -->
+                            <Border Background="#131626" BorderBrush="#283052" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="{loc:Loc Sched_WhatGetsBlockedTitle}" FontSize="12" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,6" />
+                                    <TextBlock FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,3">
+                                        <Run Text="💻 " /><Run Text="{loc:Loc Sched_BlockedAppsLabel}" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" /><Run Text=" " /><Run Text="{Binding FocusBlockedAppsSummary}" />
+                                    </TextBlock>
+                                    <TextBlock FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,5">
+                                        <Run Text="🌐 " /><Run Text="{loc:Loc Sched_BlockedWebsLabel}" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" /><Run Text=" " /><Run Text="{Binding FocusBlockedWebsSummary}" />
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding FocusExtraProtectionSummary}" FontSize="11" Foreground="{StaticResource AccentPurpleBrush}" TextWrapping="Wrap" />
+
+                                    <!-- Amber hint if user has 0 rules configured -->
+                                    <Border Background="#292014" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,8,0,0"
+                                            Visibility="{Binding HasAnyBlockingRules, Converter={StaticResource InverseBoolToVisConverter}}">
+                                        <TextBlock Text="{loc:Loc Sched_NoRulesWarning}" FontSize="11" Foreground="#FCD34D" TextWrapping="Wrap" />
+                                    </Border>
+                                </StackPanel>
+                            </Border>
 
                             <!-- Strict Nuclear Mode Switch -->
                             <Border Background="#1C182A" BorderBrush="#3B2648" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,18">
@@ -243,11 +282,17 @@
                                     <CheckBox Content="Sun" IsChecked="{Binding DaySun}" Margin="0,0,12,0" Foreground="{StaticResource TextPrimaryBrush}" />
                                 </StackPanel>
 
-                                <Button Grid.Column="2"
-                                        Content="{loc:Loc Sched_AddWindowBtn}"
-                                        Command="{Binding CreateCustomScheduleCommand}"
-                                        Style="{StaticResource ModernPrimaryButton}"
-                                        Height="36" Padding="16,6" />
+                                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                    <Button Content="{loc:Loc Sched_FillQuickTestBtn}"
+                                            Command="{Binding FillQuickTestScheduleCommand}"
+                                            Style="{StaticResource ModernSecondaryButton}"
+                                            Height="36" Padding="12,6" Margin="0,0,8,0"
+                                            ToolTip="Auto-fill today + next 2 minutes so you can test custom schedule activation and expiry live" />
+                                    <Button Content="{loc:Loc Sched_AddWindowBtn}"
+                                            Command="{Binding CreateCustomScheduleCommand}"
+                                            Style="{StaticResource ModernPrimaryButton}"
+                                            Height="36" Padding="16,6" />
+                                </StackPanel>
                             </Grid>
 
                             <TextBlock Text="{Binding ScheduleStatusMessage}" FontSize="12" Foreground="{StaticResource SuccessBrush}"
@@ -335,8 +380,7 @@
 
                                         <!-- Actions (Toggle & Delete) -->
                                         <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Button Content="{Binding IsActive, Converter={StaticResource BoolToVisConverter}}"
-                                                    Command="{Binding DataContext.ToggleCustomScheduleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            <Button Command="{Binding DataContext.ToggleCustomScheduleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                     CommandParameter="{Binding Id}"
                                                     Height="32" Padding="10,4" Margin="0,0,8,0">
                                                 <Button.Style>

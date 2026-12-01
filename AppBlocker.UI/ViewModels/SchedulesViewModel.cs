@@ -62,13 +62,100 @@ namespace AppBlocker.UI.ViewModels
         private int _focusDurationMinutes = 25;
 
         [ObservableProperty]
+        private string _customMinutesInput = "25";
+
+        [ObservableProperty]
         private bool _isStrictNuclearMode;
+
+        // Live Focus Scope Transparency (tells the user exactly WHAT gets blocked & HOW it progresses)
+        [ObservableProperty]
+        private string _focusBlockedAppsSummary = "Loading...";
+
+        [ObservableProperty]
+        private string _focusBlockedWebsSummary = "Loading...";
+
+        [ObservableProperty]
+        private string _focusExtraProtectionSummary = string.Empty;
+
+        [ObservableProperty]
+        private bool _hasAnyBlockingRules = true;
+
+        [ObservableProperty]
+        private string _focusEndsAtText = string.Empty;
+
+        [ObservableProperty]
+        private int _focusBlockedCountThisSprint;
+
+        private DateTime? _sprintStartedUtc;
+
+        partial void OnCustomMinutesInputChanged(string value)
+        {
+            if (IsFocusActive) return;
+            if (int.TryParse(value?.Trim(), out int mins) && mins >= 1 && mins <= 180)
+            {
+                FocusDurationMinutes = mins;
+                _remainingSeconds = mins * 60;
+                _totalSeconds = _remainingSeconds;
+                RemainingTimeDisplay = $"{mins:D2}:00";
+                ProgressPercentage = 100;
+                FocusSessionName = mins switch
+                {
+                    1 => " 1m Quick Test Sprint",
+                    25 => " Pomodoro Sprint",
+                    50 => " Deep Work Session",
+                    90 => " Flow State",
+                    _ => $" {mins}m Focus Session"
+                };
+            }
+        }
+
+        // Live Focus Scope Transparency (tells the user exactly WHAT gets blocked & HOW it progresses)
+        [ObservableProperty]
+        private string _focusBlockedAppsSummary = "Loading...";
+
+        [ObservableProperty]
+        private string _focusBlockedWebsSummary = "Loading...";
+
+        [ObservableProperty]
+        private string _focusExtraProtectionSummary = string.Empty;
+
+        [ObservableProperty]
+        private bool _hasAnyBlockingRules = true;
+
+        [ObservableProperty]
+        private string _focusEndsAtText = string.Empty;
+
+        [ObservableProperty]
+        private int _focusBlockedCountThisSprint;
+
+        private DateTime? _sprintStartedUtc;
+
+        partial void OnCustomMinutesInputChanged(string value)
+        {
+            if (IsFocusActive) return;
+            if (int.TryParse(value?.Trim(), out int mins) && mins >= 1 && mins <= 180)
+            {
+                FocusDurationMinutes = mins;
+                _remainingSeconds = mins * 60;
+                _totalSeconds = _remainingSeconds;
+                RemainingTimeDisplay = $"{mins:D2}:00";
+                ProgressPercentage = 100;
+                FocusSessionName = mins switch
+                {
+                    1 => "🧪 1m Quick Test Sprint",
+                    25 => "🍅 Pomodoro Sprint",
+                    50 => "⚡ Deep Work Session",
+                    90 => "🌊 Flow State",
+                    _ => $"⏱️ {mins}m Focus Session"
+                };
+            }
+        }
 
         public bool CanEndFocusSession => !(IsFocusActive && IsStrictNuclearMode);
 
         public string EndFocusButtonContent => (IsFocusActive && IsStrictNuclearMode)
-            ? "🔒 NUCLEAR LOCK ENGAGED (Session Cannot Be Stopped)"
-            : "⏹️ End Focus Session";
+            ? "NUCLEAR LOCK ENGAGED (Session Cannot Be Stopped)"
+            : "End Focus Session";
 
         partial void OnIsFocusActiveChanged(bool value)
         {
@@ -210,9 +297,26 @@ namespace AppBlocker.UI.ViewModels
                         int secs = _remainingSeconds % 60;
                         RemainingTimeDisplay = $"{mins:D2}:{secs:D2}";
                         ProgressPercentage = _totalSeconds > 0 ? (double)_remainingSeconds / _totalSeconds * 100.0 : 0;
-                        FocusStatusMessage = status.IsStrictNuclearMode 
-                            ? "🔒 STRICT NUCLEAR LOCKDOWN ACTIVE — Pause & unlock controls disabled." 
-                            : "⚡ Focus Sprint Active — All restrictions actively guarded.";
+                        if (status.EndsAt.HasValue)
+                        {
+                            var localEnd = status.EndsAt.Value.ToLocalTime();
+                            FocusEndsAtText = LocalizationManager.Instance.IsSinhala
+                                ? $"අවසන් වන වේලාව: {localEnd:hh:mm:ss tt}"
+                                : $"Ends at {localEnd:hh:mm:ss tt}";
+                            _sprintStartedUtc ??= status.EndsAt.Value.AddSeconds(-_totalSeconds);
+                        }
+                        FocusStatusMessage = status.IsStrictNuclearMode
+                            ? (LocalizationManager.Instance.IsSinhala
+                                ? "🔒 දැඩි අගුළු මාදිලිය සක්‍රීයයි — වේලාව ඉවර වෙනකම් නැවැත්විය නොහැක."
+                                : "🔒 STRICT LOCK ACTIVE — Pause & unlock controls disabled until timer ends.")
+                            : (LocalizationManager.Instance.IsSinhala
+                                ? "⚡ Focus සැසිය ක්‍රියාත්මකයි — සියලුම නීති දැන් අවහිර කරයි."
+                                : "⚡ Focus Sprint Active — All enabled App & Web rules enforced now.");
+                    }
+                    else
+                    {
+                        FocusEndsAtText = string.Empty;
+                        _sprintStartedUtc = null;
                     }
                 }
             }
@@ -226,15 +330,49 @@ namespace AppBlocker.UI.ViewModels
                 var list = await _ipcClient.GetCustomSchedulesAsync();
 
                 // Query database to find which Apps and Websites are linked to each schedule
+                // AND populate the live Focus Sprint transparency panel so the user always knows
+                // exactly which Apps & Websites will be blocked.
                 List<AppRule> appRules = new();
                 List<WebRule> webRules = new();
+                int sprintBlocks = 0;
                 try
                 {
                     await using var db = AppBlockerDbContext.CreateContext();
                     appRules = await db.AppRules.ToListAsync();
                     webRules = await db.WebRules.ToListAsync();
+
+                    if (IsFocusActive && _sprintStartedUtc.HasValue)
+                    {
+                        var since = _sprintStartedUtc.Value;
+                        sprintBlocks = await db.Logs.CountAsync(l =>
+                            l.Timestamp >= since &&
+                            (l.EventType == "Blocked App" || l.EventType == "Blocked Web"));
+                    }
                 }
                 catch { }
+
+                var activeApps = appRules.Where(a => a.IsActive).Select(a => a.ProcessName).ToList();
+                var activeWebs = webRules.Where(w => w.IsActive).Select(w => w.UrlOrKeyword).ToList();
+                bool isSi = LocalizationManager.Instance.IsSinhala;
+
+                HasAnyBlockingRules = activeApps.Count > 0 || activeWebs.Count > 0;
+                FocusBlockedAppsSummary = activeApps.Count > 0
+                    ? string.Join(", ", activeApps)
+                    : (isSi ? "කිසිවක් නැත (ඇප්ස් පිටුවෙන් එකතු කරන්න)" : "None (add in Applications tab)");
+
+                FocusBlockedWebsSummary = activeWebs.Count > 0
+                    ? string.Join(", ", activeWebs)
+                    : (isSi ? "කිසිවක් නැත (වෙබ් අඩවි පිටුවෙන් එකතු කරන්න)" : "None (add in Websites tab)");
+
+                FocusBlockedCountThisSprint = sprintBlocks;
+
+                FocusExtraProtectionSummary = IsFocusActive
+                    ? (isSi
+                        ? $"මෙම සැසිය තුළ අවහිර කිරීම්: {sprintBlocks} | සියලු කාලසටහන් නීති දැන්ම ක්‍රියාත්මකයි"
+                        : $"Intercepted during this sprint: {sprintBlocks} | Overrides inactive schedules so all enabled rules enforce now")
+                    : (isSi
+                        ? "Focus පටන් ගත් විට ඔබේ සියලුම සක්‍රීය ඇප්ස් සහ වෙබ් අඩවි නීති (වේලාව නොසලකා) ක්ෂණිකව අවහිර වේ."
+                        : "Starting a sprint immediately enforces ALL enabled App & Website rules above — even rules normally scheduled for later.");
 
                 var items = new ObservableCollection<CustomScheduleDisplayItem>();
                 foreach (var s in list)
@@ -337,21 +475,45 @@ namespace AppBlocker.UI.ViewModels
         {
             if (IsFocusActive) return;
 
-            if (int.TryParse(minutesStr, out int minutes))
+            if (int.TryParse(minutesStr, out int minutes) && minutes >= 1 && minutes <= 180)
             {
                 FocusDurationMinutes = minutes;
+                CustomMinutesInput = minutes.ToString();
                 _remainingSeconds = minutes * 60;
                 _totalSeconds = _remainingSeconds;
                 RemainingTimeDisplay = $"{minutes:D2}:00";
                 ProgressPercentage = 100;
                 FocusSessionName = minutes switch
                 {
+                    1 => "🧪 1m Quick Test Sprint",
                     25 => "🍅 Pomodoro Sprint",
                     50 => "⚡ Deep Work Session",
                     90 => "🌊 Flow State",
-                    _ => "Focus Session"
+                    _ => $"⏱️ {minutes}m Focus Session"
                 };
             }
+        }
+
+        [RelayCommand]
+        private void FillQuickTestSchedule()
+        {
+            var now = DateTime.Now;
+            var end = now.AddMinutes(2);
+            NewScheduleName = $"Quick Test ({now:HH:mm})";
+            NewScheduleStartTime = now.ToString("HH:mm");
+            NewScheduleEndTime = end.ToString("HH:mm");
+
+            DayMon = now.DayOfWeek == DayOfWeek.Monday;
+            DayTue = now.DayOfWeek == DayOfWeek.Tuesday;
+            DayWed = now.DayOfWeek == DayOfWeek.Wednesday;
+            DayThu = now.DayOfWeek == DayOfWeek.Thursday;
+            DayFri = now.DayOfWeek == DayOfWeek.Friday;
+            DaySat = now.DayOfWeek == DayOfWeek.Saturday;
+            DaySun = now.DayOfWeek == DayOfWeek.Sunday;
+
+            ScheduleStatusMessage = LocalizationManager.Instance.IsSinhala
+                ? $"මිනිත්තු 2ක පරීක්ෂණ කාලසටහනක් පිරෙව්වා ({NewScheduleStartTime} - {NewScheduleEndTime}). දැන් '+ කාලසටහනක් එකතු කරන්න' ක්ලික් කරන්න."
+                : $"Filled a 2-minute live test window ({NewScheduleStartTime} - {NewScheduleEndTime} today). Click '+ Add Time Window', then assign an App/Web rule to it!";
         }
 
         [RelayCommand]
@@ -364,11 +526,17 @@ namespace AppBlocker.UI.ViewModels
                 if (resp.Success)
                 {
                     IsFocusActive = true;
+                    _sprintStartedUtc = DateTime.UtcNow;
                     _remainingSeconds = FocusDurationMinutes * 60;
                     _totalSeconds = _remainingSeconds;
-                    FocusStatusMessage = IsStrictNuclearMode 
-                        ? "🔒 Strict Nuclear Lock engaged! Zero bypass until timer completes." 
+                    var endLocal = DateTime.Now.AddMinutes(FocusDurationMinutes);
+                    FocusEndsAtText = LocalizationManager.Instance.IsSinhala
+                        ? $"අවසන් වන වේලාව: {endLocal:hh:mm:ss tt}"
+                        : $"Ends at {endLocal:hh:mm:ss tt}";
+                    FocusStatusMessage = IsStrictNuclearMode
+                        ? "🔒 Strict Lock engaged! Zero bypass until timer completes."
                         : $"⚡ {FocusSessionName} started! Stay focused.";
+                    await RefreshCustomSchedulesAsync();
                 }
                 else
                 {
