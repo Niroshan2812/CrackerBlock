@@ -101,7 +101,7 @@ namespace AppBlocker.Core.Enforcement
             "openvpn", "openvpn-gui",
             "wireguard",
             "cloudflare-warp", "warp-svc",
-            "tor", "obfs4proxy",
+            "tor", "obfs4proxy", "lyrebird", "snowflake-client", "conjure-client", "meek-client", "webtunnel-client", "start-tor-browser", "torbrowser",
             "ultrasurf", "u1903", "u2004", "u2101",
             "psiphon3", "psiphon-tunnel-core",
             "lantern",
@@ -246,6 +246,61 @@ namespace AppBlocker.Core.Enforcement
                 if (!string.IsNullOrEmpty(sld) && (sld.Contains("unblocker", StringComparison.OrdinalIgnoreCase) || sld.Contains("webproxy", StringComparison.OrdinalIgnoreCase)))
                 {
                     reason = "Web Proxy / Circumvention Portal";
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // Core Tor daemon & pluggable transport process names (bypass Windows system proxy via onion SOCKS5)
+        private static readonly HashSet<string> TorCoreProcessNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "tor", "obfs4proxy", "lyrebird", "snowflake-client", "conjure-client",
+            "meek-client", "webtunnel-client", "start-tor-browser", "torbrowser"
+        };
+
+        /// <summary>
+        /// Detects Tor daemon, Tor pluggable transports, and Tor Browser's bundled firefox.exe
+        /// WITHOUT ever flagging normal Mozilla Firefox installations.
+        /// </summary>
+        public static bool IsTorBypassProcess(
+            string processName,
+            string? originalFileName,
+            string? exePath,
+            string? productName,
+            out string reason)
+        {
+            reason = string.Empty;
+
+            var cleanProc = string.IsNullOrWhiteSpace(processName)
+                ? string.Empty
+                : Path.GetFileNameWithoutExtension(processName).Trim();
+            var cleanOrig = string.IsNullOrWhiteSpace(originalFileName)
+                ? string.Empty
+                : Path.GetFileNameWithoutExtension(originalFileName).Trim();
+
+            if ((!string.IsNullOrEmpty(cleanProc) && TorCoreProcessNames.Contains(cleanProc)) ||
+                (!string.IsNullOrEmpty(cleanOrig) && TorCoreProcessNames.Contains(cleanOrig)))
+            {
+                reason = "Tor Network / Onion Proxy Bypass";
+                return true;
+            }
+
+            if (!string.IsNullOrWhiteSpace(productName) &&
+                productName.Contains("Tor Browser", StringComparison.OrdinalIgnoreCase))
+            {
+                reason = "Tor Browser Proxy Bypass";
+                return true;
+            }
+
+            if (!string.IsNullOrWhiteSpace(exePath))
+            {
+                var normalizedPath = exePath.Replace('/', '\\');
+                if (normalizedPath.Contains(@"\Tor Browser\", StringComparison.OrdinalIgnoreCase) ||
+                    normalizedPath.Contains(@"\TorBrowser\", StringComparison.OrdinalIgnoreCase))
+                {
+                    reason = "Tor Browser Proxy Bypass";
                     return true;
                 }
             }

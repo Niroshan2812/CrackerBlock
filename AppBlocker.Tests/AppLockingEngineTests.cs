@@ -160,5 +160,22 @@ namespace AppBlocker.Tests
                 catch { }
             }
         }
+
+        [Fact]
+        public void IsTorBypassProcess_BlocksTorDaemonPluggableTransportsAndTorBrowser_AllowsStandardFirefox()
+        {
+            Assert.True(SafeChildModeService.IsTorBypassProcess("tor", null, @"C:\Users\Test\Desktop\Tor Browser\Browser\TorBrowser\Tor\tor.exe", null, out _));
+            Assert.True(SafeChildModeService.IsTorBypassProcess("lyrebird", null, null, null, out _));
+            Assert.True(SafeChildModeService.IsTorBypassProcess("obfs4proxy", null, null, null, out _));
+            Assert.True(SafeChildModeService.IsTorBypassProcess("snowflake-client", null, null, null, out _));
+
+            // Tor Browser runs as firefox.exe inside \Tor Browser\ or with ProductName "Tor Browser"
+            Assert.True(SafeChildModeService.IsTorBypassProcess("firefox", "firefox", @"C:\Users\Test\Desktop\Tor Browser\Browser\firefox.exe", "Firefox", out _));
+            Assert.True(SafeChildModeService.IsTorBypassProcess("custombrowser", "firefox", @"D:\Portable\mybrowser.exe", "Tor Browser", out _));
+
+            // Standard Mozilla Firefox must NEVER be flagged as a Tor bypass
+            Assert.False(SafeChildModeService.IsTorBypassProcess("firefox", "firefox", @"C:\Program Files\Mozilla Firefox\firefox.exe", "Firefox", out _));
+            Assert.False(SafeChildModeService.IsTorBypassProcess("chrome", "chrome", @"C:\Program Files\Google\Chrome\Application\chrome.exe", "Google Chrome", out _));
+        }
     }
 }

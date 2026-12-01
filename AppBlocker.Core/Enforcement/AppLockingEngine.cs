@@ -26,6 +26,7 @@ namespace AppBlocker.Core.Enforcement
         public bool IsPaused { get; set; } = false;
         public bool IsFocusModeActive { get; set; } = false;
         public bool IsStrictNuclearMode { get; set; } = false;
+        public bool HasActiveWebFiltering { get; set; } = false;
         public SafeChildModeService? SafeChildMode { get; set; }
         public event Action<string, int, string>? ProcessTerminated;
 
@@ -130,7 +131,10 @@ namespace AppBlocker.Core.Enforcement
             List<CustomSchedule> currentCustomSchedules;
             lock (_rulesLock)
             {
-                if (_activeRules.Count == 0 && (SafeChildMode == null || !SafeChildMode.IsEnabled))
+                if (_activeRules.Count == 0 &&
+                    !HasActiveWebFiltering &&
+                    !(IsFocusModeActive && IsStrictNuclearMode) &&
+                    (SafeChildMode == null || !SafeChildMode.IsEnabled))
                 {
                     return 0;
                 }
@@ -169,8 +173,8 @@ namespace AppBlocker.Core.Enforcement
                         continue;
                     }
 
-                    // Extract PE OriginalFilename if available to defeat executable rename bypasses
-                    string? originalFileName = TryGetOriginalFileName(process);
+                    // Extract PE metadata (OriginalFilename, ExePath, ProductName) to defeat executable rename & Tor Browser bypasses
+                    var (originalFileName, processPath, productName) = TryGetProcessMetadata(process);
 
                     // 2. Check temporary unlock state
                     if (IsTemporarilyUnlocked(procName) ||
@@ -179,7 +183,33 @@ namespace AppBlocker.Core.Enforcement
                         continue;
                     }
 
-                    // 2a. During Strict Nuclear Mode, restrict mmc.exe (services.msc) to prevent service tampering
+                    // 2a. Anti-Bypass Tor Guard: Whenever website filtering (or Safe Child VPN bypass block) is active,
+                    // block Tor daemon (tor.exe / lyrebird.exe / obfs4proxy.exe) and Tor Browser's bundled firefox.exe
+                    // because Tor ignores Windows System Proxy and tunnels around website blocks.
+                    bool shouldBlockTorBypass = HasActiveWebFiltering ||
+                        (SafeChildMode != null && SafeChildMode.IsEnabled && SafeChildMode.BlockVpnAndBypass);
+                    if (shouldBlockTorBypass &&
+                        SafeChildModeService.IsTorBypassProcess(procName, originalFileName, processPath, productName, out var torReason))
+                    {
+                        var pid = process.Id;
+                        try
+                        {
+                            process.Kill(entireProcessTree: true);
+                            process.WaitForExit(1000);
+                            terminatedCount++;
+
+                            _logger?.Invoke($"[BYPASS BLOCKED] Terminated Tor circumvention process '{procName}' (PID: {pid}). Reason: {torReason}");
+                            ProcessTerminated?.Invoke(procName, pid, "Anti-Bypass Guard");
+                            await LogTerminationAsync(procName, pid, $"Anti-Bypass Guard ({torReason})");
+                            continue;
+                        }
+                        catch (Exception killEx)
+                        {
+                            _logger?.Invoke($"Failed to terminate Tor bypass process '{procName}' (PID: {pid}): {killEx.Message}");
+                        }
+                    }
+
+                    // 2b. During Strict Nuclear Mode, restrict mmc.exe (services.msc) to prevent service tampering
                     if (IsFocusModeActive && IsStrictNuclearMode &&
                         (string.Equals(procName, "mmc", StringComparison.OrdinalIgnoreCase) ||
                          string.Equals(originalFileName, "mmc", StringComparison.OrdinalIgnoreCase)))
@@ -317,18 +347,24 @@ namespace AppBlocker.Core.Enforcement
             return false;
         }
 
-        private static string? TryGetOriginalFileName(Process process)
+        private static (string? OriginalFileName, string? ExePath, string? ProductName) TryGetProcessMetadata(Process process)
         {
             try
             {
-                var orig = process.MainModule?.FileVersionInfo?.OriginalFilename;
-                if (!string.IsNullOrWhiteSpace(orig))
-                {
-                    return Path.GetFileNameWithoutExtension(orig).Trim();
-                }
+                var mainModule = process.MainModule;
+                if (mainModule == null) return (null, null, null);
+
+                var exePath = mainModule.FileName;
+                var versionInfo = mainModule.FileVersionInfo;
+                var orig = versionInfo?.OriginalFilename;
+                var cleanOrig = !string.IsNullOrWhiteSpace(orig)
+                    ? Path.GetFileNameWithoutExtension(orig).Trim()
+                    : null;
+                var productName = versionInfo?.ProductName;
+                return (cleanOrig, exePath, productName);
             }
             catch { }
-            return null;
+            return (null, null, null);
         }
 
         private static async Task LogTerminationAsync(string processName, int pid, string scheduleType)

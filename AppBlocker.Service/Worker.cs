@@ -105,6 +105,7 @@ namespace AppBlocker.Service
             var active = _focusSessionService.IsActive;
             _appLockingEngine.IsFocusModeActive = active;
             _appLockingEngine.IsStrictNuclearMode = _focusSessionService.IsStrictNuclearMode;
+            _appLockingEngine.HasActiveWebFiltering = _httpsProxyEngine.HasActiveFilteringRules();
             _httpsProxyEngine.IsFocusModeActive = active;
         }
 
