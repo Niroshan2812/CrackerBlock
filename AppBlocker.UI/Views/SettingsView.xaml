@@ -550,7 +550,7 @@
 
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="🚀 Launch CrackerBlock on Windows Startup" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
-                        <TextBlock Text="Automatically launches CrackerBlock in silent system tray mode when Windows starts, keeping protection and desktop alerts active." FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                        <TextBlock Text="Automatically opens the CrackerBlock UI when Windows starts, keeping protection and desktop alerts visible and active." FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap" />
                     </StackPanel>
 
                     <CheckBox Grid.Column="1"

@@ -9,7 +9,35 @@ namespace AppBlocker.Core.Security
     public static class StartupRegistrationService
     {
         public const string RunRegistryKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        public const string StartupApprovedRunKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
         public const string AppName = "CrackerBlockGuardian";
+        public const string StartupArg = "--startup";
+
+        private static string OptOutFlagPath => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "AppBlocker",
+            "startup_opt_out.flag");
+
+        public static bool IsUserOptedOutOfStartup()
+        {
+            try { return File.Exists(OptOutFlagPath); }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// Automatically registers visible UI auto-launch on Windows startup on first run
+        /// (unless the user explicitly disabled it in Settings). Also updates the registered path
+        /// if the release folder moved or still uses legacy --tray.
+        /// </summary>
+        public static bool EnsureDefaultStartupEnabled(string? customExecutablePath = null)
+        {
+            if (!OperatingSystem.IsWindows() || IsUserOptedOutOfStartup())
+            {
+                return false;
+            }
+
+            return SetLaunchOnStartup(true, customExecutablePath);
+        }
 
         [SupportedOSPlatform("windows")]
         private static bool IsRunningAsLocalSystem()
@@ -127,6 +155,23 @@ namespace AppBlocker.Core.Security
                     return false;
                 }
 
+                // Record or clear explicit user opt-out so auto-registration respects user preference
+                try
+                {
+                    var flagPath = OptOutFlagPath;
+                    var flagDir = Path.GetDirectoryName(flagPath);
+                    if (enable)
+                    {
+                        if (File.Exists(flagPath)) File.Delete(flagPath);
+                    }
+                    else
+                    {
+                        if (!string.IsNullOrEmpty(flagDir) && !Directory.Exists(flagDir)) Directory.CreateDirectory(flagDir);
+                        File.WriteAllText(flagPath, "disabled");
+                    }
+                }
+                catch { }
+
                 if (IsRunningAsLocalSystem())
                 {
                     bool updatedAny = false;
@@ -142,7 +187,13 @@ namespace AppBlocker.Core.Security
 
                                 if (enable)
                                 {
-                                    userKey.SetValue(AppName, $"\"{exePath}\" --tray", RegistryValueKind.String);
+                                    userKey.SetValue(AppName, $"\"{exePath}\" {StartupArg}", RegistryValueKind.String);
+                                    try
+                                    {
+                                        using var approvedKey = Registry.Users.OpenSubKey($@"{sid}\{StartupApprovedRunKey}", writable: true);
+                                        approvedKey?.DeleteValue(AppName, false);
+                                    }
+                                    catch { }
                                 }
                                 else
                                 {
@@ -164,7 +215,13 @@ namespace AppBlocker.Core.Security
 
                 if (enable)
                 {
-                    key.SetValue(AppName, $"\"{exePath}\" --tray", RegistryValueKind.String);
+                    key.SetValue(AppName, $"\"{exePath}\" {StartupArg}", RegistryValueKind.String);
+                    try
+                    {
+                        using var approvedKey = Registry.CurrentUser.OpenSubKey(StartupApprovedRunKey, writable: true);
+                        approvedKey?.DeleteValue(AppName, false);
+                    }
+                    catch { }
                     return true;
                 }
                 else

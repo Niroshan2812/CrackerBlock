@@ -17,6 +17,13 @@ namespace AppBlocker.UI
 
         public MainWindow()
         {
+            // Automatically ensure CrackerBlock UI launches visibly on Windows startup (unless user opted out in Settings)
+            try
+            {
+                AppBlocker.Core.Security.StartupRegistrationService.EnsureDefaultStartupEnabled();
+            }
+            catch { }
+
             InitializeComponent();
             Loaded += MainWindow_Loaded;
             Closing += MainWindow_Closing;
@@ -61,17 +68,25 @@ namespace AppBlocker.UI
 
         private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
         {
-            // Check command line arguments for silent system tray startup BEFORE initialization
+            // Check command line arguments for Windows startup (--startup shows UI visibly; --tray hides to tray)
             var args = Environment.GetCommandLineArgs();
             bool startInTray = System.Linq.Enumerable.Any(args, a => 
                 a.Equals("--tray", StringComparison.OrdinalIgnoreCase) || 
                 a.Equals("--minimized", StringComparison.OrdinalIgnoreCase) ||
                 a.Equals("-tray", StringComparison.OrdinalIgnoreCase));
+            bool isWindowsStartup = startInTray || System.Linq.Enumerable.Any(args, a =>
+                a.Equals("--startup", StringComparison.OrdinalIgnoreCase));
 
             if (startInTray)
             {
                 WindowState = WindowState.Minimized;
                 Hide();
+            }
+            else if (isWindowsStartup)
+            {
+                WindowState = WindowState.Normal;
+                Show();
+                Activate();
             }
 
             if (ViewModel != null)
@@ -84,8 +99,8 @@ namespace AppBlocker.UI
                     }
                 };
 
-                // Never trigger hidden UAC auto-elevation during silent Windows startup (--tray)
-                await ViewModel.InitializeAsync(allowAutoElevate: !startInTray);
+                // Never trigger hidden UAC auto-elevation during automatic Windows startup (--startup / --tray)
+                await ViewModel.InitializeAsync(allowAutoElevate: !isWindowsStartup);
                 _trayService?.UpdateState(ViewModel.IsBlockingPaused);
             }
 
