@@ -30,6 +30,7 @@ Release_v2.0/
 *.zip
 *.rar
 *.md
+!README.md
 
 ## Documentation and local tracking
 Doc/
