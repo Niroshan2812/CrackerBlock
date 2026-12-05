@@ -21,6 +21,8 @@ TestResults/
 *.coveragexml
 Release_v1.0/
 Release_v2.0/
+Release_v2.0_Offline/
+Release_v2.0_Installers/
 
 ## SQLite temporary and database files
 *.db

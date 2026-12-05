@@ -14,6 +14,7 @@
     <AssemblyVersion>2.0.0.0</AssemblyVersion>
     <FileVersion>2.0.0.0</FileVersion>
     <Product>CrackerBlock Guardian</Product>
+    <ApplicationIcon>..\installer\assets\CrackerBlock.ico</ApplicationIcon>
   </PropertyGroup>
 
 </Project>

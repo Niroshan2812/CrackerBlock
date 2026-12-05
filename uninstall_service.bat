@@ -59,10 +59,11 @@ echo [6/7] Restoring Chrome/Edge/Brave/Firefox Policies, Startup Entries, Task M
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$hives = @('HKLM:', 'HKCU:'); Get-ChildItem Registry::HKEY_USERS -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -like 'S-1-5-21-*' -and $_.PSChildName -notlike '*_Classes' } | ForEach-Object { $hives += $_.PSPath }; foreach ($h in $hives) { foreach ($b in @('Software\Policies\Google\Chrome','Software\Policies\Microsoft\Edge','Software\Policies\BraveSoftware\Brave')) { $kp = Join-Path $h $b; if (Test-Path $kp) { foreach ($v in @('IncognitoModeAvailability','InPrivateModeAvailability','DnsOverHttpsMode','BuiltInDnsClientEnabled','ProxyMode')) { Remove-ItemProperty -Path $kp -Name $v -ErrorAction SilentlyContinue } } }; $ff = Join-Path $h 'Software\Policies\Mozilla\Firefox'; if (Test-Path $ff) { Remove-ItemProperty -Path $ff -Name DisablePrivateBrowsing -ErrorAction SilentlyContinue; foreach ($sub in @('DNSOverHTTPS','Proxy','Certificates')) { $sp = Join-Path $ff $sub; if (Test-Path $sp) { Remove-Item -Path $sp -Recurse -Force -ErrorAction SilentlyContinue } } }; $tm = Join-Path $h 'Software\Microsoft\Windows\CurrentVersion\Policies\System'; if (Test-Path $tm) { Remove-ItemProperty -Path $tm -Name DisableTaskMgr -ErrorAction SilentlyContinue }; $run = Join-Path $h 'Software\Microsoft\Windows\CurrentVersion\Run'; if (Test-Path $run) { Remove-ItemProperty -Path $run -Name CrackerBlockGuardian -ErrorAction SilentlyContinue }; $sa = Join-Path $h 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'; if (Test-Path $sa) { Remove-ItemProperty -Path $sa -Name CrackerBlockGuardian -ErrorAction SilentlyContinue } }" >nul 2>&1
 ipconfig /flushdns >nul
 
-echo [7/7] Purging AppBlocker Database & Master Credentials (%ProgramData%\AppBlocker)...
+echo [7/7] Purging AppBlocker Database, Anti-Reset Markers & Master Credentials (%ProgramData%\AppBlocker)...
 if exist "%ProgramData%\AppBlocker" (
     rmdir /S /Q "%ProgramData%\AppBlocker" >nul 2>&1
 )
+reg delete "HKLM\SOFTWARE\AppBlocker" /f >nul 2>&1
 
 echo.
 echo ========================================================

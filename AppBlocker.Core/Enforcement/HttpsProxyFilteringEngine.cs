@@ -83,7 +83,11 @@ namespace AppBlocker.Core.Enforcement
             _logger = logger;
             _proxyServer = new ProxyServer();
 
-            // Configure Certificate Authority for SSL Decryption & Trusted Interception
+            // Configure Certificate Authority for SSL Decryption & Trusted Interception.
+            // Pin rootCert.pfx inside C:\ProgramData\AppBlocker\ so Program Files stays 100% read-only
+            // and in-place upgrades preserve the trusted Root CA without browser certificate errors.
+            AppBlockerDbContext.EnsureDatabaseDirectory();
+            _proxyServer.CertificateManager.PfxFilePath = System.IO.Path.Combine(AppBlockerDbContext.DefaultDbDirectory, "rootCert.pfx");
             _proxyServer.CertificateManager.RootCertificateName = "AppBlocker Guardian Root CA";
             _proxyServer.CertificateManager.RootCertificateIssuerName = "AppBlocker Guardian Security";
             _proxyServer.CertificateManager.CertificateValidDays = 365;

@@ -60,6 +60,7 @@ namespace AppBlocker.Service
         private DateTime _lastWebScheduleCheck = DateTime.MinValue;
         private DateTime _lastProxySyncCheck = DateTime.MinValue;
         private DateTime _lastLogRetentionCheck = DateTime.MinValue;
+        private DateTime _lastShadowBackupCheck = DateTime.MinValue;
         private const int LogRetentionDays = 30;
 
         public Worker(ILogger<Worker> logger, IPinSecurityService? pinSecurityService = null)
@@ -199,6 +200,10 @@ namespace AppBlocker.Service
 
             // Anti-Tamper Service DACL Hardening (only when running as LocalSystem and a Master PIN is configured)
             await EnforceServiceDaclIfPinConfiguredAsync();
+
+            // Phase 1.2 Anti-Reset: mirror Master PIN hashes to HKLM and refresh consistent shadow backup
+            AntiResetPersistenceGuard.SyncProductionBackupAndMarkers();
+            _lastShadowBackupCheck = DateTime.UtcNow;
         }
 
         private async Task EnforceServiceDaclIfPinConfiguredAsync()
@@ -387,6 +392,13 @@ namespace AppBlocker.Service
                         _httpsProxyEngine.SyncSystemProxyState();
                     }
                     catch { }
+                }
+
+                // Phase 1.2 Anti-Reset: refresh consistent SQLite shadow backup & HKLM PIN markers every 15 minutes
+                if (DateTime.UtcNow - _lastShadowBackupCheck >= TimeSpan.FromMinutes(15))
+                {
+                    _lastShadowBackupCheck = DateTime.UtcNow;
+                    AntiResetPersistenceGuard.SyncProductionBackupAndMarkers();
                 }
 
                 // Check if timed pause expired

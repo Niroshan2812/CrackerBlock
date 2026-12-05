@@ -1,0 +1,115 @@
+================================================================================
+CRACKERBLOCK GUARDIAN — END-USER LICENSE AGREEMENT (EULA) & PRIVACY SUMMARY
+Version 2.0 | Effective Date: 2026
+================================================================================
+
+PLEASE READ THIS AGREEMENT CAREFULLY BEFORE INSTALLING OR USING CRACKERBLOCK
+GUARDIAN ("THE SOFTWARE"). BY CLICKING "I ACCEPT" AND INSTALLING THIS SOFTWARE,
+YOU AGREE TO BE BOUND BY THESE TERMS.
+
+--------------------------------------------------------------------------------
+1. AUTHORIZED USE ONLY (ANTI-SPYWARE & PARENTAL CONTROL CLAUSE)
+--------------------------------------------------------------------------------
+CrackerBlock Guardian is a personal productivity, focus management, and parental
+safety tool for Microsoft Windows 10/11.
+
+You may ONLY install and operate this Software on:
+  (a) A computer that you personally own or legally control; OR
+  (b) A computer used by your minor child or dependent, where you are the parent
+      or legal guardian.
+
+You are STRICTLY PROHIBITED from installing this Software secretly or without
+informed authorization on another adult's computer, workplace computer without
+employer authorization, or any device you do not have legal authority to manage.
+
+--------------------------------------------------------------------------------
+2. SOFTWARE LICENSE, FREE TRIAL & TRANSFERS
+--------------------------------------------------------------------------------
+- 3-Day Free Trial: New installations include a 3-day full-featured evaluation
+  period with no credit card required.
+- Paid Licenses: Paid license keys (1-PC or 3-PC, 1-Year or Lifetime) are
+  validated cryptographically (Ed25519) against a non-reversible hardware
+  fingerprint of your PC.
+- Device Transfers: Eligible licenses include up to 2 self-service PC transfers
+  via official support or license deactivation. Reselling, sharing, or
+  publishing license keys publicly is prohibited and may result in license
+  revocation.
+- Refunds: Paid digital licenses purchased directly from our official website
+  are eligible for refund consideration within 7 days of purchase if the
+  Software cannot function on a supported Windows 10/11 (64-bit) PC and our
+  support team cannot resolve the issue.
+
+--------------------------------------------------------------------------------
+3. PRIVACY POLICY SUMMARY (SRI LANKA PDPA ACT NO. 9 OF 2022 ALIGNED)
+--------------------------------------------------------------------------------
+CrackerBlock Guardian is designed with a Local-First Privacy Architecture:
+
+  A. DATA THAT STAYS 100% LOCAL ON YOUR PC (NEVER UPLOADED OR SOLD):
+     - Your Master PIN (stored only as a salted BCrypt hash)
+     - Your Emergency Recovery Key (stored only as a SHA-256 hash)
+     - Your blocked application lists, blocked website/keyword rules, custom
+       schedules, focus sessions, and Safe Child Mode settings
+     - Your local blocking/activity audit logs and browsing activity
+     - We NEVER collect keystrokes, screenshots, personal files, browser
+       history, passwords, or banking/card details.
+
+  B. DATA TRANSMITTED TO OUR SECURE LICENSE SERVER (TLS 1.3 ENCRYPTED):
+     - License Activation & Heartbeat: License key, a non-reversible hashed
+       hardware fingerprint (Machine ID), device display name, and app version
+       strictly to enforce 1-PC / 3-PC license limits and prevent key abuse.
+     - Update Checks: Installed app version to check for cryptographically
+       verified updates.
+     - Optional User Feedback: Only if you voluntarily submit feedback from the
+       Settings screen.
+     - Payments: Processed exclusively by our authorized payment gateway
+       (PayHere). CrackerBlock never sees or stores your card details.
+
+  C. YOUR DATA RIGHTS:
+     You may contact official support at any time to request access, correction,
+     license transfer, or deletion of any personal/license records held on our
+     server.
+
+--------------------------------------------------------------------------------
+4. SYSTEM MODIFICATIONS, UNINSTALL & ANTI-TAMPER DATA RETENTION DISCLOSURE
+--------------------------------------------------------------------------------
+To prevent unauthorized bypass of parental controls or focus locks, CrackerBlock
+Guardian operates a local Windows Service ("AppBlockerService"), a local
+loopback HTTPS filtering proxy (127.0.0.1:18888, engaged only when website rules
+or Safe Child Mode are enabled), browser anti-bypass policies, and protected
+user configuration stored in:
+  - C:\ProgramData\AppBlocker\ (rules database, shadow backup, license file,
+    and local Root CA certificate)
+  - HKLM\SOFTWARE\AppBlocker (non-reversible Master PIN & Recovery Key hash
+    markers to prevent unauthorized PIN reset via file deletion)
+
+TRANSPARENT UNINSTALL & COMPLETE REMOVAL:
+  - When upgrading to a newer version, your rules, PIN, and license in
+    C:\ProgramData\AppBlocker\ are preserved automatically with zero data loss.
+  - When uninstalling via Windows "Installed Apps" / "Add or Remove Programs"
+    or Uninstall_CrackerBlock.bat, you must enter your Master PIN or Emergency
+    Recovery Key (if configured).
+  - During authorized uninstallation, you may choose whether to:
+      (1) Keep your configuration/license for a future reinstall, OR
+      (2) Perform a Complete Factory Wipe, which permanently removes
+          C:\ProgramData\AppBlocker\, HKLM\SOFTWARE\AppBlocker, the local Root
+          CA certificate, Windows Service, SafeBoot entries, browser policies,
+          and restores direct Windows internet proxy settings.
+  - If you ever forget both your Master PIN and Emergency Recovery Key, contact
+    official CrackerBlock Support for verified owner account/device reset
+    assistance.
+
+--------------------------------------------------------------------------------
+5. DISCLAIMER OF WARRANTIES & GOVERNING LAW
+--------------------------------------------------------------------------------
+The Software is provided "AS IS" without warranty of any kind, express or
+implied. While CrackerBlock Guardian implements strong local enforcement and
+anti-tamper layers, no software can guarantee 100% prevention against physical
+access, OS reinstallation, or administrative tampering. In no event shall the
+publisher be liable for indirect or consequential damages exceeding the amount
+paid for your license. This Agreement is governed by the laws of the Democratic
+Socialist Republic of Sri Lanka.
+
+================================================================================
+By proceeding with installation, you confirm that you have read and accepted
+this End-User License Agreement and Privacy Summary.
+================================================================================

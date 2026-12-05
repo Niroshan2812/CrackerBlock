@@ -194,6 +194,7 @@ namespace AppBlocker.Core.Security
 
             ResetLockout();
             await db.SaveChangesAsync();
+            PersistAntiResetStateIfProduction(hashed, recoveryKeyHash);
             return (true, recoveryKey);
         }
 
@@ -299,6 +300,7 @@ namespace AppBlocker.Core.Security
             });
 
             await db.SaveChangesAsync();
+            PersistAntiResetStateIfProduction(user.PinHash, user.RecoveryKeyHash);
             return true;
         }
 
@@ -367,6 +369,7 @@ namespace AppBlocker.Core.Security
             });
 
             await db.SaveChangesAsync();
+            PersistAntiResetStateIfProduction(user.PinHash, user.RecoveryKeyHash);
             return (true, freshRecoveryKey);
         }
 
@@ -416,7 +419,19 @@ namespace AppBlocker.Core.Security
             });
 
             await db.SaveChangesAsync();
+            PersistAntiResetStateIfProduction(user.PinHash, user.RecoveryKeyHash);
             return (true, freshKey);
+        }
+
+        private void PersistAntiResetStateIfProduction(string pinHash, string? recoveryKeyHash)
+        {
+            if (!string.IsNullOrWhiteSpace(_customDbPath))
+            {
+                return;
+            }
+
+            AntiResetPersistenceGuard.SyncPinMarkersToRegistry(pinHash, recoveryKeyHash);
+            AntiResetPersistenceGuard.CreateShadowBackup();
         }
     }
 }

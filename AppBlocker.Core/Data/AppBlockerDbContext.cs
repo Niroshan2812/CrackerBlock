@@ -163,6 +163,10 @@ namespace AppBlocker.Core.Data
         {
             EnsureDatabaseDirectory();
             ConfigureDatabaseDirectoryPermissionsOnce();
+
+            // Phase 1.2 Anti-Reset: if primary appblocker.db was deleted while a valid shadow backup exists, restore it first
+            bool restoredFromShadow = AppBlocker.Core.Security.AntiResetPersistenceGuard.TryRestoreFromShadowBackup();
+
             using var context = CreateContext();
             context.Database.EnsureCreated();
             try
@@ -203,6 +207,35 @@ namespace AppBlocker.Core.Data
             catch
             {
                 // Concurrency pragmas best-effort
+            }
+
+            // Phase 1.2 Anti-Reset: log shadow restore or recover Master PIN from HKLM anti-reset markers
+            try
+            {
+                if (restoredFromShadow)
+                {
+                    context.Logs.Add(new SystemLog
+                    {
+                        Timestamp = DateTime.UtcNow,
+                        EventType = "Tamper Detected",
+                        Description = "Primary database was missing and has been automatically restored from the protected shadow backup."
+                    });
+                    context.SaveChanges();
+                }
+
+                if (AppBlocker.Core.Security.AntiResetPersistenceGuard.TryReadPinMarkersFromRegistry(
+                    out var pinHashBackup,
+                    out var recoveryHashBackup))
+                {
+                    AppBlocker.Core.Security.AntiResetPersistenceGuard.ReconcileDeletedDatabaseFromMarkers(
+                        context,
+                        pinHashBackup,
+                        recoveryHashBackup);
+                }
+            }
+            catch
+            {
+                // Anti-reset reconciliation best-effort
             }
         }
     }
